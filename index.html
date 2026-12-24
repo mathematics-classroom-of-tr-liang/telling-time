@@ -65,6 +65,11 @@
       50% { filter: drop-shadow(0 0 12px rgba(220, 38, 38, 0.85)); }
     }
 
+    @keyframes pulseGlowBlue {
+      0%, 100% { filter: drop-shadow(0 0 4px rgba(37, 99, 235, 0.45)); }
+      50% { filter: drop-shadow(0 0 12px rgba(37, 99, 235, 0.85)); }
+    }
+
     @keyframes pulseGlowAmber {
       0%, 100% { box-shadow: 0 0 0 0 rgba(245, 158, 11, 0.55); }
       50% { box-shadow: 0 0 0 8px rgba(245, 158, 11, 0); }
@@ -77,6 +82,10 @@
 
     .glow-red-svg {
       animation: pulseGlowRed 1.8s ease-in-out infinite;
+    }
+
+    .glow-blue-svg {
+      animation: pulseGlowBlue 1.8s ease-in-out infinite;
     }
 
     .glow-hint-btn {
@@ -156,6 +165,22 @@
           ④ 自由轉動
         </button>
       </nav>
+
+      <!-- 指針色彩分級切換：基礎版（時針紅、分針藍）vs 進階版（真實雙黑針） -->
+      <div role="group" aria-label="指針色彩難度切換" class="flex items-center gap-1 bg-slate-100 p-1 rounded-2xl border border-slate-200">
+        <button data-difficulty="basic" type="button"
+          class="difficulty-tab touch-btn px-2.5 py-1.5 rounded-xl text-xs sm:text-sm font-extrabold whitespace-nowrap flex items-center gap-1"
+          title="基礎版：時針紅色、分針藍色">
+          <span>🎨</span>
+          <span>基礎</span>
+        </button>
+        <button data-difficulty="advanced" type="button"
+          class="difficulty-tab touch-btn px-2.5 py-1.5 rounded-xl text-xs sm:text-sm font-extrabold whitespace-nowrap flex items-center gap-1"
+          title="進階版：時針與分針皆為黑色">
+          <span>🖤</span>
+          <span>進階</span>
+        </button>
+      </div>
 
       <!-- 右側：提示 / 撤銷 / 重置 / 音效 -->
       <div class="flex items-center gap-1.5">
@@ -292,7 +317,7 @@
             ✨ 已開啟視覺提示
           </span>
           <span id="dragGuideBadge" class="hidden px-2.5 py-1 rounded-full bg-blue-100 text-blue-800 border border-blue-300 text-xs font-black shadow-sm">
-            👆 用手指拖曳指針轉動鐘面
+            ↻ 請往順時鐘方向拖曳指針
           </span>
         </div>
 
@@ -330,7 +355,14 @@
             <path id="hourSectorMask" d="" fill="rgba(239, 68, 68, 0.25)" stroke="rgba(220, 38, 38, 0.72)" stroke-width="2.5" stroke-dasharray="6,4" class="hidden transition-opacity duration-300" />
 
             <!-- 3. 分針走過區間極淡輔助扇形（開啟分針提示時增加直覺） -->
-            <path id="minuteSweepMask" d="" fill="rgba(239, 68, 68, 0.08)" class="hidden" />
+            <path id="minuteSweepMask" d="" fill="rgba(37, 99, 235, 0.09)" class="hidden" />
+
+            <!-- 3.5 第四部分順時鐘方向引導虛線箭頭 -->
+            <g id="clockwiseCueGroup" class="hidden" opacity="0.55">
+              <path d="M 244 96 A 119 119 0 0 1 324 176" fill="none" stroke="#0284c7" stroke-width="3.5" stroke-dasharray="6,5" stroke-linecap="round" />
+              <polygon points="326,184 316,170 331,168" fill="#0284c7" />
+              <text x="304" y="114" fill="#0369a1" font-size="13" font-weight="900">順時鐘 ↻</text>
+            </g>
 
             <!-- 4. 60 格分鐘刻度群組（由 JS 精確繪製：等分提示線使用灰色實線 #94a3b8） -->
             <g id="clockTicks"></g>
@@ -338,14 +370,14 @@
             <!-- 5. 鐘面數字群組（1~12 與 5、10、15...60 動態切換） -->
             <g id="clockNumbers"></g>
 
-            <!-- 6. 分針提示：紅色虛線延長至外圈刻度 ＋ 刻度亮點 -->
+            <!-- 6. 分針提示：虛線延長至外圈刻度 ＋ 刻度亮點 -->
             <g id="minuteExtensionGroup" class="hidden">
               <line id="minuteExtLine" x1="210" y1="210" x2="210" y2="26"
-                stroke="#dc2626" stroke-width="4" stroke-dasharray="8,6" stroke-linecap="round" class="glow-red-svg" />
-              <circle id="minuteExtDot" cx="210" cy="26" r="9" fill="#dc2626" stroke="#ffffff" stroke-width="3" class="glow-red-svg" />
+                stroke="#2563eb" stroke-width="4" stroke-dasharray="8,6" stroke-linecap="round" class="glow-blue-svg" />
+              <circle id="minuteExtDot" cx="210" cy="26" r="9" fill="#2563eb" stroke="#ffffff" stroke-width="3" class="glow-blue-svg" />
               <!-- 刻度數字氣泡提示 -->
               <g id="minuteExtBadge" class="hidden">
-                <circle id="minuteExtBadgeBg" cx="210" cy="26" r="15" fill="#dc2626" stroke="#ffffff" stroke-width="2.5" />
+                <circle id="minuteExtBadgeBg" cx="210" cy="26" r="15" fill="#2563eb" stroke="#ffffff" stroke-width="2.5" />
                 <text id="minuteExtBadgeText" x="210" y="31" text-anchor="middle" fill="#ffffff" font-size="14" font-weight="900">0</text>
               </g>
             </g>
@@ -414,18 +446,18 @@
             <span>送出答案</span>
           </button>
         </div>
-      </div>
-
-      <!-- 面板 C：自由轉動探索教具列（用於 Part 4） -->
+      <!-- 面板 C：自由轉動探索教具列（用於 Part 4：僅順時鐘方向前進） -->
       <div id="exploreToolsPanel" class="hidden flex-col lg:flex-row items-center justify-between gap-2 max-w-6xl mx-auto">
-        <!-- 時間微調與進位按鈕 -->
+        <!-- 順時鐘時間微調與進位按鈕 -->
         <div class="flex flex-wrap items-center justify-center gap-1.5">
-          <button data-delta="-60" class="explore-step-btn touch-btn px-3 py-2 rounded-xl bg-red-50 hover:bg-red-100 text-red-700 font-black text-xs sm:text-sm border-2 border-red-200">-1小時</button>
-          <button data-delta="-5" class="explore-step-btn touch-btn px-3 py-2 rounded-xl bg-blue-50 hover:bg-blue-100 text-blue-700 font-black text-xs sm:text-sm border-2 border-blue-200">-5分</button>
-          <button data-delta="-1" class="explore-step-btn touch-btn px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 font-black text-xs sm:text-sm border-2 border-slate-300">-1分</button>
+          <span class="hidden sm:inline-flex items-center px-2 py-1 rounded-lg bg-sky-50 text-sky-800 border border-sky-200 text-xs font-black">
+            ↻ 順時鐘
+          </span>
           <button data-delta="1" class="explore-step-btn touch-btn px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 font-black text-xs sm:text-sm border-2 border-slate-300">+1分</button>
           <button data-delta="5" class="explore-step-btn touch-btn px-3 py-2 rounded-xl bg-blue-50 hover:bg-blue-100 text-blue-700 font-black text-xs sm:text-sm border-2 border-blue-200">+5分</button>
+          <button data-delta="10" class="explore-step-btn touch-btn px-3 py-2 rounded-xl bg-blue-50 hover:bg-blue-100 text-blue-700 font-black text-xs sm:text-sm border-2 border-blue-200">+10分</button>
           <button data-delta="15" class="explore-step-btn touch-btn px-3 py-2 rounded-xl bg-blue-50 hover:bg-blue-100 text-blue-700 font-black text-xs sm:text-sm border-2 border-blue-200">+15分</button>
+          <button data-delta="30" class="explore-step-btn touch-btn px-3 py-2 rounded-xl bg-indigo-50 hover:bg-indigo-100 text-indigo-700 font-black text-xs sm:text-sm border-2 border-indigo-200">+30分</button>
           <button data-delta="60" class="explore-step-btn touch-btn px-3 py-2 rounded-xl bg-red-50 hover:bg-red-100 text-red-700 font-black text-xs sm:text-sm border-2 border-red-200">+1小時</button>
         </div>
 
@@ -764,6 +796,8 @@
 
       // 目前單元模式：'part1' | 'part2' | 'part3' | 'part4'
       mode: "part1",
+      // 指針色彩分級：'basic'（基礎：時針紅、分針藍）| 'advanced'（進階：雙黑真實鐘面）
+      difficulty: "basic",
       // 動態隨機題目歷程清單與當前題目索引（支援無限隨機出題與回看上一題）
       questionLists: { part1: [], part2: [], part3: [] },
       qIndex: { part1: 0, part2: 0, part3: 0 },
@@ -815,7 +849,9 @@
           part3: "Part3_ReadBoth",
           part4: "Part4_FreeExplore"
         };
-        return map[state.mode] || state.mode;
+        const base = map[state.mode] || state.mode;
+        const diffTag = state.difficulty === "basic" ? "Basic" : "Advanced";
+        return `${base}_${diffTag}`;
       },
 
       getCurrentTrialId() {
@@ -1038,6 +1074,7 @@
       headerStudentBadge: document.getElementById("headerStudentBadge"),
       headerSyncDot: document.getElementById("headerSyncDot"),
       modeTabs: document.querySelectorAll(".mode-tab"),
+      difficultyTabs: document.querySelectorAll(".difficulty-tab"),
       btnHint: document.getElementById("btnHint"),
       btnUndo: document.getElementById("btnUndo"),
       btnReset: document.getElementById("btnReset"),
@@ -1082,6 +1119,7 @@
       clockNumbers: document.getElementById("clockNumbers"),
       hourSectorMask: document.getElementById("hourSectorMask"),
       minuteSweepMask: document.getElementById("minuteSweepMask"),
+      clockwiseCueGroup: document.getElementById("clockwiseCueGroup"),
       minuteExtensionGroup: document.getElementById("minuteExtensionGroup"),
       minuteExtLine: document.getElementById("minuteExtLine"),
       minuteExtDot: document.getElementById("minuteExtDot"),
@@ -1282,11 +1320,12 @@
     }
 
     /**
-     * 核心鐘面繪製函式：依目前時刻與模式即時更新所有指針、遮罩、虛線與數字
+     * 核心鐘面繪製函式：依目前時刻、模式與基礎／進階色彩分級即時更新鐘面
      */
     function renderClock() {
       const h = state.clockHour;     // 1 ~ 12
       const m = state.clockMinute;   // 0 ~ 59
+      const isBasic = state.difficulty === "basic";
 
       // 真實物理連動角度
       const minuteAngle = m * 6;
@@ -1295,37 +1334,49 @@
       DOM.hourHandGroup.setAttribute("transform", `rotate(${hourAngle.toFixed(2)} ${CX} ${CY})`);
       DOM.minuteHandGroup.setAttribute("transform", `rotate(${minuteAngle.toFixed(2)} ${CX} ${CY})`);
 
-      // 決定各視覺提示開關
+      // 依基礎版（時針紅、分針藍）或進階版（雙針皆為黑色）設定指針顏色
+      const hourColor = isBasic ? "#dc2626" : "#0f172a";
+      const minuteColor = isBasic ? "#2563eb" : "#0f172a";
+
+      // 決定各視覺提示開關與強調透明度
       let showHourSector = false;
       let showFiveLabels = false;
       let showMinuteExt = false;
 
       if (state.mode === "part1") {
-        // 第一部分：時針紅色，提示顯示半透明紅色區間遮罩
-        setHandsStyle("#dc2626", "#94a3b8", true, false);
+        // 基礎版維持紅時針＋藍分針（微微淡化非主角針）；進階版為真實雙黑針
+        setHandsStyle(hourColor, minuteColor, true, !isBasic);
+        if (isBasic) DOM.minuteHandGroup.style.opacity = "0.72";
         showHourSector = state.hintActive;
       } else if (state.mode === "part2") {
-        // 第二部分：分針紅色，提示顯示分針虛線延長至刻度 ＋ 5,10,15...60 標示
-        setHandsStyle("#94a3b8", "#dc2626", false, true);
+        setHandsStyle(hourColor, minuteColor, !isBasic, true);
+        if (isBasic) DOM.hourHandGroup.style.opacity = "0.72";
         showFiveLabels = state.hintActive;
         showMinuteExt = state.hintActive;
       } else if (state.mode === "part3") {
-        // 第三部分：先問幾點多（時針紅），再問幾分（分針紅）
+        // 第三部分：先問幾點多，再問幾分；基礎版全程維持紅時針＋藍分針，進階版雙黑針
         if (state.part3Step === "hour") {
-          setHandsStyle("#dc2626", "#64748b", true, false);
+          setHandsStyle(hourColor, minuteColor, true, !isBasic);
+          if (isBasic) DOM.minuteHandGroup.style.opacity = "0.75";
           showHourSector = state.hintActive;
         } else {
-          setHandsStyle("#2563eb", "#dc2626", true, true);
+          setHandsStyle(hourColor, minuteColor, true, true);
           showFiveLabels = state.hintActive;
           showMinuteExt = state.hintActive;
         }
       } else if (state.mode === "part4") {
-        // 第四部分：自由轉動（時針紅、分針藍，雙針清晰顯示且可自由開啟輔助）
-        setHandsStyle("#dc2626", "#2563eb", true, true);
+        // 第四部分：自由順時鐘轉動
+        setHandsStyle(hourColor, minuteColor, true, true);
         showHourSector = state.exploreOpts.showSector;
         showFiveLabels = state.exploreOpts.showFive;
         showMinuteExt = state.exploreOpts.showExt;
       }
+
+      // 同步第四部分拖曳熱區圓圈顏色（基礎版紅／藍，進階版黑灰）
+      DOM.hourDragHandle.setAttribute("stroke", hourColor);
+      DOM.hourDragHandle.setAttribute("fill", isBasic ? "rgba(220,38,38,0.16)" : "rgba(15,23,42,0.14)");
+      DOM.minuteDragHandle.setAttribute("stroke", minuteColor);
+      DOM.minuteDragHandle.setAttribute("fill", isBasic ? "rgba(37,99,235,0.16)" : "rgba(15,23,42,0.14)");
 
       // 1) 繪製時針區間半透明紅色扇形遮罩（例如 3~4 之間）
       if (showHourSector) {
@@ -1365,11 +1416,12 @@
       // 3) 重繪鐘面數字（1~12 或 5, 10, 15...60）
       renderClockNumbers(showFiveLabels, showHourSector ? h : null);
 
-      // 4) 第四部分顯示拖曳抓握提示圓圈
+      // 4) 第四部分顯示拖曳抓握提示圓圈與順時鐘箭頭提示
       const isExplore = state.mode === "part4";
       DOM.hourDragHandle.classList.toggle("hidden", !isExplore);
       DOM.minuteDragHandle.classList.toggle("hidden", !isExplore);
       DOM.dragGuideBadge.classList.toggle("hidden", !isExplore);
+      DOM.clockwiseCueGroup.classList.toggle("hidden", !isExplore);
 
       // 5) 提示徽章狀態
       const anyHintVisible = isExplore
@@ -1491,7 +1543,7 @@
       if (state.mode === "part4") {
         // 自由探索模式
         syncExploreClockValues();
-        setFeedback("🖐️", "用手指按住鐘面上的指針轉一轉，看看左邊的數字怎麼跟著變！", "blue");
+        setFeedback("↻", "請往順時鐘方向按住指針轉動，觀察左邊的數字怎麼跟著變！", "blue");
       } else {
         const q = ensureCurrentQuestion(state.mode);
         state.clockHour = q.h;
@@ -1519,15 +1571,18 @@
 
       let questionText = "";
       let opts = [];
+      const isBasic = state.difficulty === "basic";
+      const hourName = isBasic ? "紅色時針" : "黑色短針（時針）";
+      const minuteName = isBasic ? "藍色分針" : "黑色長針（分針）";
 
       if (state.mode === "part1") {
-        questionText = "👀 先猜猜看：紅色時針大概在哪裡？";
+        questionText = `👀 先猜猜看：${hourName}大概在哪裡？`;
         opts = [
           { code: "right_1_6", label: "➡️ 右半圈（1～6點多）" },
           { code: "left_7_12", label: "⬅️ 左半圈（7～12點多）" }
         ];
       } else if (state.mode === "part2") {
-        questionText = "👀 先猜猜看：紅色分針有沒有超過 30 分？";
+        questionText = `👀 先猜猜看：${minuteName}有沒有超過 30 分？`;
         opts = [
           { code: "under_30", label: "🌓 30 分以內（右半邊）" },
           { code: "over_30", label: "🌗 超過 30 分（左半邊）" }
@@ -1581,10 +1636,24 @@
      * 統一渲染所有介面元件（頁籤、左側同步表徵、鐘面、底部教具）
      */
     function renderAll() {
+      const isBasic = state.difficulty === "basic";
+
       // 1. 頂部模式分頁高亮
       DOM.modeTabs.forEach((tab) => {
         const active = tab.dataset.mode === state.mode;
         tab.classList.toggle("bg-red-600", active);
+        tab.classList.toggle("text-white", active);
+        tab.classList.toggle("shadow-sm", active);
+        tab.classList.toggle("text-slate-700", !active);
+        tab.classList.toggle("hover:bg-white", !active);
+      });
+
+      // 1.5 基礎／進階色彩分級按鈕高亮
+      DOM.difficultyTabs.forEach((tab) => {
+        const active = tab.dataset.difficulty === state.difficulty;
+        const isAdvBtn = tab.dataset.difficulty === "advanced";
+        tab.classList.toggle("bg-blue-600", active && !isAdvBtn);
+        tab.classList.toggle("bg-slate-900", active && isAdvBtn);
         tab.classList.toggle("text-white", active);
         tab.classList.toggle("shadow-sm", active);
         tab.classList.toggle("text-slate-700", !active);
@@ -1608,10 +1677,14 @@
 
       if (state.mode === "part1") {
         DOM.trialBadge.textContent = `第 ${state.qIndex.part1 + 1} 題`;
-        DOM.focusTag.textContent = "🔴 看紅色時針";
-        DOM.focusTag.className = "px-2.5 py-1 rounded-lg bg-red-100 text-red-700 border border-red-300 text-xs font-extrabold";
+        DOM.focusTag.textContent = isBasic ? "🔴 看紅色時針" : "🖤 看黑色短針（時針）";
+        DOM.focusTag.className = isBasic
+          ? "px-2.5 py-1 rounded-lg bg-red-100 text-red-700 border border-red-300 text-xs font-extrabold"
+          : "px-2.5 py-1 rounded-lg bg-slate-800 text-white border border-slate-900 text-xs font-extrabold";
         DOM.promptTitle.textContent = "現在是幾點多？";
-        DOM.promptSub.innerHTML = `觀察 <span class="text-red-600 font-black">紅色短針（時針）</span> 剛走過哪個大數字？`;
+        DOM.promptSub.innerHTML = isBasic
+          ? `觀察 <span class="text-red-600 font-black">紅色短針（時針）</span> 剛走過哪個大數字？`
+          : `進階挑戰：觀察 <span class="text-slate-900 font-black">黑色短針（時針）</span> 剛走過哪個大數字？`;
         DOM.part3StepIndicator.classList.add("hidden");
 
         // 同步表徵：顯示 [ ? ] 點 多
@@ -1620,16 +1693,25 @@
         DOM.slotMinuteBtn.classList.add("hidden");
         DOM.digitalClockWrap.classList.add("hidden");
 
-        DOM.slotHourBtn.className = "touch-btn flex items-baseline gap-1 px-4 py-2 rounded-2xl border-4 border-red-500 bg-red-50 text-red-700 shadow-sm";
+        DOM.slotHourBtn.className = isBasic
+          ? "touch-btn flex items-baseline gap-1 px-4 py-2 rounded-2xl border-4 border-red-500 bg-red-50 text-red-700 shadow-sm"
+          : "touch-btn flex items-baseline gap-1 px-4 py-2 rounded-2xl border-4 border-slate-800 bg-slate-100 text-slate-900 shadow-sm";
+        DOM.displayMoreTag.className = isBasic
+          ? "text-2xl sm:text-3xl font-black text-red-600"
+          : "text-2xl sm:text-3xl font-black text-slate-800";
         DOM.displayHourVal.textContent = state.inputHour !== null ? String(state.inputHour) : "?";
         DOM.displayHourUnit.textContent = "點";
 
       } else if (state.mode === "part2") {
         DOM.trialBadge.textContent = `第 ${state.qIndex.part2 + 1} 題`;
-        DOM.focusTag.textContent = "🔴 看紅色分針";
-        DOM.focusTag.className = "px-2.5 py-1 rounded-lg bg-red-100 text-red-700 border border-red-300 text-xs font-extrabold";
+        DOM.focusTag.textContent = isBasic ? "🔵 看藍色分針" : "🖤 看黑色長針（分針）";
+        DOM.focusTag.className = isBasic
+          ? "px-2.5 py-1 rounded-lg bg-blue-100 text-blue-700 border border-blue-300 text-xs font-extrabold"
+          : "px-2.5 py-1 rounded-lg bg-slate-800 text-white border border-slate-900 text-xs font-extrabold";
         DOM.promptTitle.textContent = "現在是幾分？";
-        DOM.promptSub.innerHTML = `看看 <span class="text-red-600 font-black">紅色長針（分針）</span> 指著哪一格？（5個一數再數小格）`;
+        DOM.promptSub.innerHTML = isBasic
+          ? `看看 <span class="text-blue-600 font-black">藍色長針（分針）</span> 指著哪一格？（5個一數再數小格）`
+          : `進階挑戰：看看 <span class="text-slate-900 font-black">黑色長針（分針）</span> 指著哪一格？（5個一數再數小格）`;
         DOM.part3StepIndicator.classList.add("hidden");
 
         // 同步表徵：只顯示 [ ? ] 分
@@ -1638,7 +1720,9 @@
         DOM.slotMinuteBtn.classList.remove("hidden");
         DOM.digitalClockWrap.classList.add("hidden");
 
-        DOM.slotMinuteBtn.className = "touch-btn flex items-baseline gap-1 px-4 py-2 rounded-2xl border-4 border-red-500 bg-red-50 text-red-700 shadow-sm";
+        DOM.slotMinuteBtn.className = isBasic
+          ? "touch-btn flex items-baseline gap-1 px-4 py-2 rounded-2xl border-4 border-blue-500 bg-blue-50 text-blue-700 shadow-sm"
+          : "touch-btn flex items-baseline gap-1 px-4 py-2 rounded-2xl border-4 border-slate-800 bg-slate-100 text-slate-900 shadow-sm";
         DOM.displayMinuteVal.textContent = state.inputMinuteStr !== "" ? state.inputMinuteStr : "?";
 
       } else if (state.mode === "part3") {
@@ -1650,23 +1734,39 @@
         DOM.digitalClockWrap.classList.remove("hidden");
 
         if (state.part3Step === "hour") {
-          DOM.focusTag.textContent = "① 先看紅色時針";
-          DOM.focusTag.className = "px-2.5 py-1 rounded-lg bg-red-100 text-red-700 border border-red-300 text-xs font-extrabold";
+          DOM.focusTag.textContent = isBasic ? "① 先看紅色時針" : "① 先看黑色短針";
+          DOM.focusTag.className = isBasic
+            ? "px-2.5 py-1 rounded-lg bg-red-100 text-red-700 border border-red-300 text-xs font-extrabold"
+            : "px-2.5 py-1 rounded-lg bg-slate-800 text-white border border-slate-900 text-xs font-extrabold";
           DOM.promptTitle.textContent = "第一步：先看是幾點多？";
-          DOM.promptSub.innerHTML = `先看 <span class="text-red-600 font-black">紅色短針（時針）</span>，選好幾點後再看分針！`;
+          DOM.promptSub.innerHTML = isBasic
+            ? `先看 <span class="text-red-600 font-black">紅色短針（時針）</span>，選好幾點後再看藍色分針！`
+            : `先看 <span class="text-slate-900 font-black">黑色短針（時針）</span>，選好幾點後再看黑色長針！`;
           DOM.part3StepIndicator.textContent = "步驟 1/2：先選幾點多";
+          DOM.part3StepIndicator.className = isBasic ? "text-red-600 font-black" : "text-slate-800 font-black";
 
-          DOM.slotHourBtn.className = "touch-btn flex items-baseline gap-1 px-3.5 py-2 rounded-2xl border-4 border-red-500 bg-red-50 text-red-700 shadow-md";
+          DOM.slotHourBtn.className = isBasic
+            ? "touch-btn flex items-baseline gap-1 px-3.5 py-2 rounded-2xl border-4 border-red-500 bg-red-50 text-red-700 shadow-md"
+            : "touch-btn flex items-baseline gap-1 px-3.5 py-2 rounded-2xl border-4 border-slate-800 bg-slate-100 text-slate-900 shadow-md";
           DOM.slotMinuteBtn.className = "touch-btn flex items-baseline gap-1 px-3.5 py-2 rounded-2xl border-2 border-slate-300 bg-white text-slate-400";
         } else {
-          DOM.focusTag.textContent = "② 再看紅色分針";
-          DOM.focusTag.className = "px-2.5 py-1 rounded-lg bg-red-100 text-red-700 border border-red-300 text-xs font-extrabold";
+          DOM.focusTag.textContent = isBasic ? "② 再看藍色分針" : "② 再看黑色長針";
+          DOM.focusTag.className = isBasic
+            ? "px-2.5 py-1 rounded-lg bg-blue-100 text-blue-700 border border-blue-300 text-xs font-extrabold"
+            : "px-2.5 py-1 rounded-lg bg-slate-800 text-white border border-slate-900 text-xs font-extrabold";
           DOM.promptTitle.textContent = "第二步：再看是幾分？";
-          DOM.promptSub.innerHTML = `現在看 <span class="text-red-600 font-black">紅色長針（分針）</span> 指著幾分？（點左框可回頭改幾點）`;
+          DOM.promptSub.innerHTML = isBasic
+            ? `現在看 <span class="text-blue-600 font-black">藍色長針（分針）</span> 指著幾分？（點左框可回頭改幾點）`
+            : `現在看 <span class="text-slate-900 font-black">黑色長針（分針）</span> 指著幾分？（點左框可回頭改幾點）`;
           DOM.part3StepIndicator.textContent = "步驟 2/2：再填幾分";
+          DOM.part3StepIndicator.className = isBasic ? "text-blue-600 font-black" : "text-slate-800 font-black";
 
-          DOM.slotHourBtn.className = "touch-btn flex items-baseline gap-1 px-3.5 py-2 rounded-2xl border-2 border-blue-400 bg-blue-50 text-blue-800";
-          DOM.slotMinuteBtn.className = "touch-btn flex items-baseline gap-1 px-3.5 py-2 rounded-2xl border-4 border-red-500 bg-red-50 text-red-700 shadow-md";
+          DOM.slotHourBtn.className = isBasic
+            ? "touch-btn flex items-baseline gap-1 px-3.5 py-2 rounded-2xl border-2 border-red-300 bg-red-50/70 text-red-700"
+            : "touch-btn flex items-baseline gap-1 px-3.5 py-2 rounded-2xl border-2 border-slate-400 bg-slate-50 text-slate-700";
+          DOM.slotMinuteBtn.className = isBasic
+            ? "touch-btn flex items-baseline gap-1 px-3.5 py-2 rounded-2xl border-4 border-blue-500 bg-blue-50 text-blue-700 shadow-md"
+            : "touch-btn flex items-baseline gap-1 px-3.5 py-2 rounded-2xl border-4 border-slate-800 bg-slate-100 text-slate-900 shadow-md";
         }
 
         DOM.displayHourVal.textContent = state.inputHour !== null ? String(state.inputHour) : "?";
@@ -1676,11 +1776,13 @@
         DOM.digitalMinute.textContent = state.inputMinuteStr !== "" ? state.inputMinuteStr.padStart(2, "0") : "--";
 
       } else if (state.mode === "part4") {
-        DOM.trialBadge.textContent = "自由探索模式";
-        DOM.focusTag.textContent = "🔄 拖曳指針互動";
-        DOM.focusTag.className = "px-2.5 py-1 rounded-lg bg-blue-100 text-blue-800 border border-blue-300 text-xs font-extrabold";
-        DOM.promptTitle.textContent = "轉動鐘面，觀察時刻變化！";
-        DOM.promptSub.innerHTML = `試著拖曳 <span class="text-red-600 font-black">時針</span> 或 <span class="text-blue-600 font-black">分針</span>，觀察 60 分鐘怎麼變成 1 小時。`;
+        DOM.trialBadge.textContent = isBasic ? "自由探索（基礎）" : "自由探索（進階）";
+        DOM.focusTag.textContent = "↻ 限順時鐘轉動";
+        DOM.focusTag.className = "px-2.5 py-1 rounded-lg bg-sky-100 text-sky-800 border border-sky-300 text-xs font-extrabold";
+        DOM.promptTitle.textContent = "順時鐘轉動鐘面，觀察變化！";
+        DOM.promptSub.innerHTML = isBasic
+          ? `往 <span class="text-sky-700 font-black">順時鐘方向</span> 拖曳 <span class="text-red-600 font-black">紅色時針</span> 或 <span class="text-blue-600 font-black">藍色分針</span>，觀察 60 分鐘怎麼變成 1 小時。`
+          : `進階黑針模式！往 <span class="text-sky-700 font-black">順時鐘方向</span> 拖曳 <span class="text-slate-900 font-black">黑色短針</span> 或 <span class="text-slate-900 font-black">黑色長針</span> 觀察時刻變化。`;
         DOM.part3StepIndicator.classList.add("hidden");
 
         DOM.slotHourBtn.classList.remove("hidden");
@@ -1688,8 +1790,12 @@
         DOM.slotMinuteBtn.classList.remove("hidden");
         DOM.digitalClockWrap.classList.remove("hidden");
 
-        DOM.slotHourBtn.className = "touch-btn flex items-baseline gap-1 px-3.5 py-2 rounded-2xl border-3 border-red-400 bg-red-50 text-red-700";
-        DOM.slotMinuteBtn.className = "touch-btn flex items-baseline gap-1 px-3.5 py-2 rounded-2xl border-3 border-blue-400 bg-blue-50 text-blue-700";
+        DOM.slotHourBtn.className = isBasic
+          ? "touch-btn flex items-baseline gap-1 px-3.5 py-2 rounded-2xl border-3 border-red-400 bg-red-50 text-red-700"
+          : "touch-btn flex items-baseline gap-1 px-3.5 py-2 rounded-2xl border-3 border-slate-700 bg-slate-100 text-slate-900";
+        DOM.slotMinuteBtn.className = isBasic
+          ? "touch-btn flex items-baseline gap-1 px-3.5 py-2 rounded-2xl border-3 border-blue-400 bg-blue-50 text-blue-700"
+          : "touch-btn flex items-baseline gap-1 px-3.5 py-2 rounded-2xl border-3 border-slate-700 bg-slate-100 text-slate-900";
 
         DOM.displayHourVal.textContent = String(state.clockHour);
         DOM.displayMinuteVal.textContent = String(state.clockMinute).padStart(2, "0");
@@ -1739,9 +1845,11 @@
       // 高亮目前選中的小時鍵
       DOM.hourKeysGrid.querySelectorAll(".hour-key").forEach((btn) => {
         const selected = Number(btn.dataset.hourVal) === state.inputHour;
-        btn.classList.toggle("bg-red-600", selected);
+        btn.classList.toggle("bg-red-600", selected && isBasic);
+        btn.classList.toggle("border-red-800", selected && isBasic);
+        btn.classList.toggle("bg-slate-900", selected && !isBasic);
+        btn.classList.toggle("border-slate-950", selected && !isBasic);
         btn.classList.toggle("text-white", selected);
-        btn.classList.toggle("border-red-800", selected);
         btn.classList.toggle("bg-slate-100", !selected);
         btn.classList.toggle("text-slate-900", !selected);
         btn.classList.toggle("border-slate-300", !selected);
@@ -1826,7 +1934,7 @@
         if (state.mode === "part1" || (state.mode === "part3" && state.part3Step === "hour")) {
           setFeedback("✨", `看看紅色透明區間！時針在 ${state.clockHour} 到 ${nextH} 之間，還沒走過 ${nextH}，所以是幾點多呢？`, "rose");
         } else {
-          setFeedback("✨", "紅色虛線幫你指到外圈刻度囉！先看 5、10、15…再往下數有幾小格！", "rose");
+          setFeedback("✨", "藍色虛線幫你指到外圈刻度囉！先看 5、10、15…再往下數有幾小格！", "blue");
         }
       } else {
         setFeedback("💡", "提示已收起，可以再點「✨ 提示」打開喔！", "amber");
@@ -1842,6 +1950,9 @@
       const targetH = state.clockHour;
       const targetM = state.clockMinute;
       const nextH = targetH === 12 ? 1 : targetH + 1;
+      const isBasic = state.difficulty === "basic";
+      const hourLabel = isBasic ? "紅色時針" : "黑色短針（時針）";
+      const minuteLabel = isBasic ? "藍色分針" : "黑色長針（分針）";
 
       if (state.mode === "part1") {
         if (state.inputHour === null) {
@@ -1857,11 +1968,11 @@
           SoundFX.success();
           showSuccessModal(
             `${targetH} 點多`,
-            `你仔細確認了紅色時針走過 ${targetH}、還沒到 ${nextH}，判斷「${targetH} 點多」非常準確！`
+            `你仔細確認了${hourLabel}走過 ${targetH}、還沒到 ${nextH}，判斷「${targetH} 點多」非常準確！`
           );
         } else {
           SoundFX.gentleTry();
-          setFeedback("🌱", `差一點點喔！試著點右上角「✨ 提示」，看看紅色時針停在哪兩個數字中間？`, "rose");
+          setFeedback("🌱", `差一點點喔！試著點右上角「✨ 提示」，看看${hourLabel}停在哪兩個數字中間？`, "rose");
         }
 
       } else if (state.mode === "part2") {
@@ -1880,12 +1991,12 @@
           const fiveBase = Math.floor(targetM / 5);
           const rem = targetM % 5;
           const praise = rem === 0
-            ? `你用 5 個一數找出紅色分針指著 ${targetM} 分，很有條理！`
+            ? `你用 5 個一數找出${minuteLabel}指著 ${targetM} 分，很有條理！`
             : `你先用 5 個一數到 ${fiveBase * 5} 分，再細心多數 ${rem} 小格得出 ${targetM} 分，很棒的策略！`;
           showSuccessModal(`${String(targetM).padStart(2, "0")} 分`, praise);
         } else {
           SoundFX.gentleTry();
-          setFeedback("🌱", "再一起數數看喔！可以點「✨ 提示」延長紅色虛線，跟著 5、10、15…數小格！", "rose");
+          setFeedback("🌱", "再一起數數看喔！可以點「✨ 提示」延長分針虛線，跟著 5、10、15…數小格！", "rose");
         }
 
       } else if (state.mode === "part3") {
@@ -1901,7 +2012,7 @@
           state.part3Step = "minute";
           state.hintActive = false; // 切換步驟時先收合提示，讓學生自主嘗試分針
           ResearchLogger.logEvent("tap", "part3_next_to_minute", `hour:${state.inputHour}`);
-          setFeedback("➡️", `你選了 ${state.inputHour} 點，現在換觀察紅色的分針是幾分吧！`, "blue");
+          setFeedback("➡️", `你選了 ${state.inputHour} 點，現在換觀察${minuteLabel}是幾分吧！`, "blue");
           renderAll();
           return;
         }
@@ -1939,16 +2050,16 @@
           // 自動切回步驟一，精準引導修正「幾點」
           state.part3Step = "hour";
           state.hintActive = false;
-          setFeedback("🌟", `「${ansM} 分」答對囉！我們再回頭檢查一次紅色時針是「幾點多」，可以按「✨ 提示」幫忙！`, "rose");
+          setFeedback("🌟", `「${ansM} 分」答對囉！我們再回頭檢查一次${hourLabel}是「幾點多」，可以按「✨ 提示」幫忙！`, "rose");
           renderAll();
         } else if (hOk && !mOk) {
           SoundFX.gentleTry();
-          setFeedback("🌟", `「${ansH} 點多」答對囉！現在再仔細數一次紅色分針指著幾分，按「✨ 提示」會有虛線幫忙喔！`, "rose");
+          setFeedback("🌟", `「${ansH} 點多」答對囉！現在再仔細數一次${minuteLabel}指著幾分，按「✨ 提示」會有虛線幫忙喔！`, "rose");
         } else {
           SoundFX.gentleTry();
           state.part3Step = "hour";
           state.hintActive = false;
-          setFeedback("🌱", "我們一步一步來！先重新確認紅色時針是幾點多，點「✨ 提示」看看紅色區間吧！", "rose");
+          setFeedback("🌱", `我們一步一步來！先重新確認${hourLabel}是幾點多，點「✨ 提示」看看紅色區間吧！`, "rose");
           renderAll();
         }
       }
@@ -1987,7 +2098,7 @@
     }
 
     /* ----------------------------------------------------------------------
-     * 13. 第四部分：自由轉動鐘面（完整 Pointer/Touch 拖曳＋跨12點自動進位）
+     * 13. 第四部分：自由轉動鐘面（僅允許順時鐘旋轉＋跨12點自動合體進位）
      * ---------------------------------------------------------------------- */
     function syncExploreClockValues() {
       const normalized = ((state.exploreTotalMinutes % 720) + 720) % 720;
@@ -2004,13 +2115,10 @@
       state.exploreTotalMinutes = ((newTotal % 720) + 720) % 720;
       syncExploreClockValues();
 
-      // 偵測是否剛跨越整點（滿 60 分合體進位 1 小時 / 退位）
+      // 偵測是否剛跨越整點（滿 60 分合體進位 1 小時）
       if (showCarryFeedback && prevHourBucket !== nextHourBucket) {
         SoundFX.carry();
-        const wentForward = newTotal > (prevHourBucket * 60 + 30) || (prevHourBucket === 11 && nextHourBucket === 0);
-        DOM.carryBannerText.textContent = wentForward
-          ? `分針走滿 60 分鐘，合體進位 1 小時 → 現在是 ${state.clockHour} 點多了！`
-          : `分針往回退 1 小時 → 現在回到 ${state.clockHour} 點區間！`;
+        DOM.carryBannerText.textContent = `分針順時鐘走滿 60 分鐘，合體進位 1 小時 → 現在是 ${state.clockHour} 點多了！`;
         DOM.carryBanner.classList.remove("hidden");
         clearTimeout(carryHideTimer);
         carryHideTimer = setTimeout(() => {
@@ -2020,13 +2128,15 @@
       renderAll();
     }
 
-    // 自由拖曳指針互動狀態
+    // 自由拖曳指針互動狀態（嚴格鎖定僅能順時鐘前進，不允許逆時鐘倒轉）
     const ClockDrag = {
       active: false,
       pointerId: null,
       targetType: "minute", // 'minute' | 'hour'
-      lastAngle: 0,
-      accumulatedDeg: 0
+      rawPrevAngle: 0,
+      blockedBackDeg: 0,    // 記錄逆時鐘回拉角度，防止回拉後誤跳或倒轉
+      accumulatedDeg: 0,
+      lastBlockWarnTime: 0
     };
 
     function getPointerAngleDeg(clientX, clientY) {
@@ -2067,7 +2177,8 @@
       ClockDrag.active = true;
       ClockDrag.pointerId = e.pointerId;
       ClockDrag.targetType = targetType;
-      ClockDrag.lastAngle = getPointerAngleDeg(e.clientX, e.clientY);
+      ClockDrag.rawPrevAngle = getPointerAngleDeg(e.clientX, e.clientY);
+      ClockDrag.blockedBackDeg = 0;
       ClockDrag.accumulatedDeg = 0;
 
       try { DOM.clockSvg.setPointerCapture(e.pointerId); } catch (err) {}
@@ -2079,25 +2190,50 @@
       e.preventDefault();
 
       const currentAngle = getPointerAngleDeg(e.clientX, e.clientY);
-      let delta = currentAngle - ClockDrag.lastAngle;
-      // 處理跨過 0°/360°（12 點鐘方向）的連續平滑旋轉
-      if (delta > 180) delta -= 360;
-      if (delta < -180) delta += 360;
+      let stepDelta = currentAngle - ClockDrag.rawPrevAngle;
+      // 處理跨過 0°/360°（12 點鐘方向）的連續角度差
+      if (stepDelta > 180) stepDelta -= 360;
+      if (stepDelta < -180) stepDelta += 360;
 
-      ClockDrag.lastAngle = currentAngle;
-      ClockDrag.accumulatedDeg += delta;
+      ClockDrag.rawPrevAngle = currentAngle;
+
+      // 嚴格禁止逆時鐘旋轉：當手指往逆時鐘移動時鎖定指針不動，並給予溫和方向提示
+      if (stepDelta < 0) {
+        ClockDrag.blockedBackDeg += stepDelta;
+        const now = performance.now();
+        if (ClockDrag.blockedBackDeg < -12 && now - ClockDrag.lastBlockWarnTime > 1200) {
+          ClockDrag.lastBlockWarnTime = now;
+          SoundFX.gentleTry();
+          setFeedback("↻", "時間只能往前走喔！請往順時鐘方向（右邊）轉動指針。", "amber");
+        }
+        return;
+      }
+
+      // 若剛才有逆時鐘回拉，需先順時鐘補回原位才繼續前進，避免指針瞬間跳動
+      let effectiveForward = stepDelta;
+      if (ClockDrag.blockedBackDeg < 0) {
+        const remaining = ClockDrag.blockedBackDeg + stepDelta;
+        if (remaining <= 0) {
+          ClockDrag.blockedBackDeg = remaining;
+          return;
+        }
+        ClockDrag.blockedBackDeg = 0;
+        effectiveForward = remaining;
+      }
+
+      ClockDrag.accumulatedDeg += effectiveForward;
 
       if (ClockDrag.targetType === "minute") {
-        // 分針每 6 度 = 1 分鐘
-        const stepMins = Math.trunc(ClockDrag.accumulatedDeg / 6);
-        if (stepMins !== 0) {
+        // 分針每順時鐘 6 度 = 前進 1 分鐘
+        const stepMins = Math.floor(ClockDrag.accumulatedDeg / 6);
+        if (stepMins > 0) {
           ClockDrag.accumulatedDeg -= stepMins * 6;
           setExploreTotalMinutes(state.exploreTotalMinutes + stepMins, true);
         }
       } else {
-        // 時針每 0.5 度 = 1 分鐘（每 30 度 = 60 分鐘）
-        const stepMins = Math.trunc(ClockDrag.accumulatedDeg * 2);
-        if (stepMins !== 0) {
+        // 時針每順時鐘 0.5 度 = 前進 1 分鐘（每 30 度 = 60 分鐘）
+        const stepMins = Math.floor(ClockDrag.accumulatedDeg * 2);
+        if (stepMins > 0) {
           ClockDrag.accumulatedDeg -= stepMins / 2;
           setExploreTotalMinutes(state.exploreTotalMinutes + stepMins, true);
         }
@@ -2187,6 +2323,24 @@
 
         state.mode = nextMode;
         loadCurrentModeAndQuestion(true);
+      });
+    });
+
+    // 指針色彩分級切換（基礎版：紅時針＋藍分針／進階版：雙黑真實鐘面）
+    DOM.difficultyTabs.forEach((tab) => {
+      tab.addEventListener("click", () => {
+        const nextDiff = tab.dataset.difficulty;
+        if (nextDiff === state.difficulty) return;
+        SoundFX.tap();
+        state.difficulty = nextDiff;
+        ResearchLogger.logEvent("tap", "difficulty_switch", nextDiff);
+        buildPredictOptions();
+        if (nextDiff === "basic") {
+          setFeedback("🎨", "已切換為「基礎版」：時針固定紅色、分針固定藍色，幫助辨認兩根指針！", "blue");
+        } else {
+          setFeedback("🖤", "已切換為「進階版」：兩根指針都變成真實黑色囉！試著用長短分辨時針和分針！", "amber");
+        }
+        renderAll();
       });
     });
 
