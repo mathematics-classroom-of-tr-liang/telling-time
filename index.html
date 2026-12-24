@@ -1,0 +1,2391 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <title>報讀時刻</title>
+
+  <!-- Tailwind CSS CDN -->
+  <script src="https://cdn.tailwindcss.com"></script>
+
+  <!-- 清晰易讀字體（Inter + Noto Sans TC） -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@500;700;800&family=Noto+Sans+TC:wght@500;700;900&display=swap" rel="stylesheet" />
+
+  <style>
+    :root {
+      --app-height: 100dvh;
+    }
+
+    * {
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: var(--app-height);
+      overflow: hidden;
+      font-family: 'Inter', 'Noto Sans TC', system-ui, -apple-system, sans-serif;
+      background-color: #f8fafc;
+      color: #0f172a;
+      overscroll-behavior: none;
+    }
+
+    /* 鎖定平板可視區域高度，並預留底部安全區域 */
+    .app-shell {
+      height: var(--app-height);
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+
+    .safe-bottom-bar {
+      padding-bottom: max(0.65rem, env(safe-area-inset-bottom));
+    }
+
+    /* 防止觸控平板捲動干擾操作 */
+    .touch-lock {
+      touch-action: none;
+    }
+
+    /* 等寬數字避免動態切換時抖動 */
+    .tabular-nums {
+      font-variant-numeric: tabular-nums;
+    }
+
+    /* 視覺光暈鷹架引導動畫 */
+    @keyframes pulseGlowRed {
+      0%, 100% { filter: drop-shadow(0 0 4px rgba(220, 38, 38, 0.45)); }
+      50% { filter: drop-shadow(0 0 12px rgba(220, 38, 38, 0.85)); }
+    }
+
+    @keyframes pulseGlowAmber {
+      0%, 100% { box-shadow: 0 0 0 0 rgba(245, 158, 11, 0.55); }
+      50% { box-shadow: 0 0 0 8px rgba(245, 158, 11, 0); }
+    }
+
+    @keyframes fadeSlideUp {
+      from { opacity: 0; transform: translateY(10px) scale(0.97); }
+      to { opacity: 1; transform: translateY(0) scale(1); }
+    }
+
+    .glow-red-svg {
+      animation: pulseGlowRed 1.8s ease-in-out infinite;
+    }
+
+    .glow-hint-btn {
+      animation: pulseGlowAmber 2s ease-in-out infinite;
+    }
+
+    .animate-pop {
+      animation: fadeSlideUp 0.22s ease-out forwards;
+    }
+
+    /* 確保所有互動元件至少 44x44px */
+    .touch-btn {
+      min-width: 44px;
+      min-height: 44px;
+      transition: transform 0.08s ease, background-color 0.15s ease, box-shadow 0.15s ease;
+    }
+
+    .touch-btn:active {
+      transform: scale(0.95);
+    }
+
+    /* 自訂極簡捲軸（僅於極小螢幕左側資訊區需要時顯示） */
+    .thin-scroll::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+    .thin-scroll::-webkit-scrollbar-thumb {
+      background: #cbd5e1;
+      border-radius: 9999px;
+    }
+
+    /* SVG 拖曳游標 */
+    .draggable-hand {
+      cursor: grab;
+    }
+    .draggable-hand:active {
+      cursor: grabbing;
+    }
+  </style>
+</head>
+<body>
+  <!-- =========================================================
+       主應用容器（100dvh + visualViewport 動態高度鎖定）
+       ========================================================= -->
+  <div id="app" class="app-shell w-full max-w-[1440px] mx-auto bg-slate-50">
+
+    <!-- ==================== 頂部功能與模式列 ==================== -->
+    <header class="shrink-0 bg-white border-b-2 border-slate-200 px-3 py-2 flex flex-wrap items-center justify-between gap-2 shadow-sm z-20">
+      <!-- 左側：教材標題（連續點擊 5 次開啟教師隱藏備援面板） -->
+      <div class="flex items-center gap-2 min-w-0">
+        <button id="secretTeacherTrigger" type="button"
+          class="touch-btn flex items-center gap-2 px-2.5 py-1 rounded-xl hover:bg-slate-100 focus:outline-none text-left"
+          title="二年級報讀時刻教材">
+          <span class="text-2xl leading-none" aria-hidden="true">🕒</span>
+          <div class="leading-tight">
+            <h1 class="text-base sm:text-lg font-black text-slate-800 tracking-tight truncate">報讀時刻小達人</h1>
+            <div class="flex items-center gap-1.5 text-[11px] font-bold text-slate-500">
+              <span id="headerStudentBadge" class="px-1.5 py-0.5 rounded bg-slate-100 text-slate-600">未登入</span>
+              <span id="headerSyncDot" class="hidden w-2 h-2 rounded-full bg-emerald-500" title="紀錄狀態"></span>
+            </div>
+          </div>
+        </button>
+      </div>
+
+      <!-- 中間：四部分單元模式切換列 -->
+      <nav aria-label="學習模式切換" class="flex items-center gap-1 sm:gap-1.5 bg-slate-100 p-1 rounded-2xl border border-slate-200 overflow-x-auto max-w-full">
+        <button data-mode="part1" class="mode-tab touch-btn px-2.5 sm:px-3.5 py-1.5 rounded-xl text-xs sm:text-sm font-extrabold whitespace-nowrap">
+          ① 幾點多
+        </button>
+        <button data-mode="part2" class="mode-tab touch-btn px-2.5 sm:px-3.5 py-1.5 rounded-xl text-xs sm:text-sm font-extrabold whitespace-nowrap">
+          ② 幾分
+        </button>
+        <button data-mode="part3" class="mode-tab touch-btn px-2.5 sm:px-3.5 py-1.5 rounded-xl text-xs sm:text-sm font-extrabold whitespace-nowrap">
+          ③ 幾點幾分
+        </button>
+        <button data-mode="part4" class="mode-tab touch-btn px-2.5 sm:px-3.5 py-1.5 rounded-xl text-xs sm:text-sm font-extrabold whitespace-nowrap">
+          ④ 自由轉動
+        </button>
+      </nav>
+
+      <!-- 右側：提示 / 撤銷 / 重置 / 音效 -->
+      <div class="flex items-center gap-1.5">
+        <button id="btnHint" type="button"
+          class="touch-btn px-3 sm:px-4 py-1.5 rounded-xl bg-amber-400 hover:bg-amber-500 text-slate-950 font-black text-sm shadow-sm border-2 border-amber-500 flex items-center gap-1.5">
+          <span>✨</span>
+          <span>提示</span>
+        </button>
+        <button id="btnUndo" type="button"
+          class="touch-btn px-2.5 sm:px-3 py-1.5 rounded-xl bg-white hover:bg-slate-100 text-slate-700 font-bold text-sm border-2 border-slate-300 flex items-center gap-1"
+          aria-label="撤銷上一步">
+          <span>↩️</span>
+          <span class="hidden md:inline">撤銷</span>
+        </button>
+        <button id="btnReset" type="button"
+          class="touch-btn px-2.5 sm:px-3 py-1.5 rounded-xl bg-white hover:bg-slate-100 text-slate-700 font-bold text-sm border-2 border-slate-300 flex items-center gap-1"
+          aria-label="重置目前操作">
+          <span>🔄</span>
+          <span class="hidden md:inline">重置</span>
+        </button>
+        <button id="btnSound" type="button"
+          class="touch-btn px-2.5 py-1.5 rounded-xl bg-white hover:bg-slate-100 text-slate-700 font-bold text-sm border-2 border-slate-300"
+          aria-label="開關回饋音效" title="開關音效">
+          🔊
+        </button>
+      </div>
+    </header>
+
+    <!-- ==================== 中間主區域（左右分欄） ==================== -->
+    <main class="flex-1 min-h-0 flex flex-col md:flex-row gap-2.5 p-2.5 sm:p-3 overflow-hidden">
+
+      <!-- 左側面板：題目引導、非阻斷預測與同步表徵 -->
+      <section class="w-full md:w-[40%] lg:w-[38%] shrink-0 md:h-full max-h-[38%] md:max-h-full bg-white rounded-2xl border-2 border-slate-200 shadow-sm p-3 sm:p-4 flex flex-col gap-2.5 overflow-y-auto thin-scroll">
+
+        <!-- 題號與任務引導列 -->
+        <div class="flex items-center justify-between gap-2">
+          <div class="flex items-center gap-2">
+            <span id="trialBadge" class="px-2.5 py-1 rounded-lg bg-slate-800 text-white text-xs font-black tracking-wide">
+              第 1 題
+            </span>
+            <span id="focusTag" class="px-2.5 py-1 rounded-lg bg-red-100 text-red-700 border border-red-300 text-xs font-extrabold">
+              看紅色時針
+            </span>
+          </div>
+          <!-- 題目切換與隨機出題列（測驗模式顯示） -->
+          <div id="questionNavWrap" class="flex items-center gap-1">
+            <button id="btnPrevQ" type="button" class="touch-btn w-10 h-10 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-black text-sm disabled:opacity-40" title="回看上一題">◀</button>
+            <button id="btnRandomQ" type="button" class="touch-btn px-2.5 h-10 rounded-xl bg-indigo-100 hover:bg-indigo-200 text-indigo-800 border border-indigo-300 font-extrabold text-xs sm:text-sm flex items-center gap-1" title="立刻隨機出一道新題目">
+              <span>🎲</span>
+              <span>隨機</span>
+            </button>
+            <button id="btnNextQ" type="button" class="touch-btn w-10 h-10 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-black text-sm" title="下一題（自動隨機出新題）">▶</button>
+          </div>
+        </div>
+
+        <!-- 主提問卡片（低文字高對比） -->
+        <div id="promptCard" class="rounded-2xl bg-slate-50 border-2 border-slate-200 p-3">
+          <p id="promptTitle" class="text-lg sm:text-xl font-black text-slate-900 leading-snug">
+            現在是幾點多？
+          </p>
+          <p id="promptSub" class="text-xs sm:text-sm font-bold text-slate-600 mt-1">
+            找找看 <span class="text-red-600 font-black">紅色短針（時針）</span> 剛走過哪個大數字？
+          </p>
+        </div>
+
+        <!-- 同步表徵區：標準時刻文字 ＋ 數位電子鐘 ＋ 色彩編碼 -->
+        <div class="rounded-2xl bg-gradient-to-br from-slate-50 to-slate-100 border-2 border-slate-200 p-3 flex flex-col gap-2">
+          <div class="flex items-center justify-between text-xs font-extrabold text-slate-500">
+            <span>📟 同步時刻表徵</span>
+            <span id="part3StepIndicator" class="hidden text-red-600 font-black">步驟 1/2：先選幾點多</span>
+          </div>
+
+          <!-- 互動時刻框（幾點幾分） -->
+          <div id="syncDisplayRow" class="flex items-center justify-center gap-2 sm:gap-3 py-1">
+            <!-- 「時」欄位 -->
+            <button id="slotHourBtn" type="button"
+              class="touch-btn flex items-baseline gap-1 px-3 py-2 rounded-2xl border-3 transition-all bg-white shadow-sm">
+              <span id="displayHourVal" class="text-3xl sm:text-4xl font-black tabular-nums min-w-[2ch] text-center">?</span>
+              <span id="displayHourUnit" class="text-lg sm:text-xl font-black">點</span>
+            </button>
+
+            <!-- 「多」或「分」欄位 -->
+            <div id="displayMoreTag" class="hidden text-2xl sm:text-3xl font-black text-red-600">多</div>
+
+            <button id="slotMinuteBtn" type="button"
+              class="touch-btn flex items-baseline gap-1 px-3 py-2 rounded-2xl border-3 transition-all bg-white shadow-sm">
+              <span id="displayMinuteVal" class="text-3xl sm:text-4xl font-black tabular-nums min-w-[2ch] text-center">?</span>
+              <span class="text-lg sm:text-xl font-black">分</span>
+            </button>
+          </div>
+
+          <!-- 數位電子鐘同步條（Part 3 與 Part 4 顯示） -->
+          <div id="digitalClockWrap" class="hidden mx-auto px-4 py-1.5 rounded-xl bg-slate-900 text-white font-mono text-xl sm:text-2xl font-black tracking-widest tabular-nums shadow-inner flex items-center gap-1.5">
+            <span id="digitalHour" class="text-red-400">--</span>
+            <span class="text-slate-400 animate-pulse">:</span>
+            <span id="digitalMinute" class="text-sky-300">--</span>
+          </div>
+        </div>
+
+        <!-- 滿 60 分合體進位提示（Part 4 專屬動態亮燈） -->
+        <div id="carryBanner" class="hidden rounded-2xl bg-emerald-50 border-2 border-emerald-400 p-2.5 text-emerald-900 font-extrabold text-sm flex items-center gap-2 animate-pop">
+          <span class="text-xl">🎉</span>
+          <span id="carryBannerText">分針走滿 60 分鐘，合體進位 1 小時！</span>
+        </div>
+
+        <!-- 非阻斷式選填預測區（僅測驗模式顯示，絕對不阻斷下方操作） -->
+        <div id="predictBox" class="rounded-2xl bg-indigo-50/70 border-2 border-indigo-200 p-2.5 flex flex-col gap-1.5">
+          <div class="flex items-center justify-between gap-2">
+            <span id="predictQuestion" class="text-xs sm:text-sm font-extrabold text-indigo-900">
+              👀 先猜猜看（選填）：時針在哪一邊？
+            </span>
+            <span class="text-[11px] font-bold px-2 py-0.5 rounded-full bg-white text-indigo-600 border border-indigo-200">選填</span>
+          </div>
+          <div id="predictOptions" class="grid grid-cols-2 gap-2">
+            <!-- JS 動態生成預測選項按鈕 -->
+          </div>
+        </div>
+
+        <!-- 自我解釋與溫和回饋區 -->
+        <div id="feedbackBox" class="mt-auto rounded-2xl bg-amber-50 border-2 border-amber-200 p-2.5 flex items-start gap-2 text-xs sm:text-sm font-bold text-amber-950">
+          <span id="feedbackIcon" class="text-lg leading-none mt-0.5">💡</span>
+          <p id="feedbackText" class="leading-relaxed">
+            需要幫忙時，可以點右上角的「✨ 提示」看看喔！
+          </p>
+        </div>
+      </section>
+
+      <!-- 右側動態操作區：高對比互動 SVG 時鐘 -->
+      <section class="flex-1 min-h-0 bg-white rounded-2xl border-2 border-slate-200 shadow-sm p-2 sm:p-3 flex flex-col items-center justify-center relative overflow-hidden">
+
+        <!-- 鐘面左上角狀態小徽章 -->
+        <div class="absolute top-2.5 left-2.5 z-10 flex flex-wrap gap-1.5 pointer-events-none">
+          <span id="hintStatusBadge" class="hidden px-2.5 py-1 rounded-full bg-red-100 text-red-700 border border-red-300 text-xs font-black shadow-sm">
+            ✨ 已開啟視覺提示
+          </span>
+          <span id="dragGuideBadge" class="hidden px-2.5 py-1 rounded-full bg-blue-100 text-blue-800 border border-blue-300 text-xs font-black shadow-sm">
+            👆 用手指拖曳指針轉動鐘面
+          </span>
+        </div>
+
+        <!-- 鐘面右上角圖例（高對比色彩編碼） -->
+        <div class="absolute top-2.5 right-2.5 z-10 flex flex-col sm:flex-row gap-1.5 text-xs font-extrabold pointer-events-none">
+          <div id="legendHour" class="px-2 py-1 rounded-lg bg-white/95 border border-slate-300 shadow-sm flex items-center gap-1.5">
+            <span id="legendHourSwatch" class="inline-block w-4 h-2 rounded-full bg-red-600"></span>
+            <span>時針（短）</span>
+          </div>
+          <div id="legendMinute" class="px-2 py-1 rounded-lg bg-white/95 border border-slate-300 shadow-sm flex items-center gap-1.5">
+            <span id="legendMinuteSwatch" class="inline-block w-5 h-1.5 rounded-full bg-slate-500"></span>
+            <span>分針（長）</span>
+          </div>
+        </div>
+
+        <!-- 核心 SVG 時鐘容器（完全響應式自適應，維持 1:1 正圓） -->
+        <div id="clockContainer" class="w-full h-full flex items-center justify-center touch-lock">
+          <svg id="clockSvg" viewBox="0 0 420 420" class="max-w-full max-h-full w-auto h-full aspect-square select-none touch-lock" role="img" aria-label="互動教學時鐘">
+            <defs>
+              <!-- 鐘面立體陰影 -->
+              <filter id="clockShadow" x="-10%" y="-10%" width="120%" height="120%">
+                <feDropShadow dx="0" dy="4" stdDeviation="5" flood-color="#0f172a" flood-opacity="0.12" />
+              </filter>
+              <!-- 指針微陰影 -->
+              <filter id="handShadow" x="-20%" y="-20%" width="140%" height="140%">
+                <feDropShadow dx="0" dy="2" stdDeviation="2" flood-color="#0f172a" flood-opacity="0.22" />
+              </filter>
+            </defs>
+
+            <!-- 1. 外框與鐘面背景 -->
+            <circle cx="210" cy="210" r="196" fill="#e2e8f0" stroke="#94a3b8" stroke-width="3" filter="url(#clockShadow)" />
+            <circle cx="210" cy="210" r="184" fill="#ffffff" stroke="#cbd5e1" stroke-width="2" />
+
+            <!-- 2. 時針區間半透明紅色扇形遮罩（例如 3~4 之間） -->
+            <path id="hourSectorMask" d="" fill="rgba(239, 68, 68, 0.25)" stroke="rgba(220, 38, 38, 0.72)" stroke-width="2.5" stroke-dasharray="6,4" class="hidden transition-opacity duration-300" />
+
+            <!-- 3. 分針走過區間極淡輔助扇形（開啟分針提示時增加直覺） -->
+            <path id="minuteSweepMask" d="" fill="rgba(239, 68, 68, 0.08)" class="hidden" />
+
+            <!-- 4. 60 格分鐘刻度群組（由 JS 精確繪製：等分提示線使用灰色實線 #94a3b8） -->
+            <g id="clockTicks"></g>
+
+            <!-- 5. 鐘面數字群組（1~12 與 5、10、15...60 動態切換） -->
+            <g id="clockNumbers"></g>
+
+            <!-- 6. 分針提示：紅色虛線延長至外圈刻度 ＋ 刻度亮點 -->
+            <g id="minuteExtensionGroup" class="hidden">
+              <line id="minuteExtLine" x1="210" y1="210" x2="210" y2="26"
+                stroke="#dc2626" stroke-width="4" stroke-dasharray="8,6" stroke-linecap="round" class="glow-red-svg" />
+              <circle id="minuteExtDot" cx="210" cy="26" r="9" fill="#dc2626" stroke="#ffffff" stroke-width="3" class="glow-red-svg" />
+              <!-- 刻度數字氣泡提示 -->
+              <g id="minuteExtBadge" class="hidden">
+                <circle id="minuteExtBadgeBg" cx="210" cy="26" r="15" fill="#dc2626" stroke="#ffffff" stroke-width="2.5" />
+                <text id="minuteExtBadgeText" x="210" y="31" text-anchor="middle" fill="#ffffff" font-size="14" font-weight="900">0</text>
+              </g>
+            </g>
+
+            <!-- 7. 時針群組（較短、較粗） -->
+            <g id="hourHandGroup" filter="url(#handShadow)">
+              <!-- 主指針 -->
+              <line id="hourHandTail" x1="210" y1="210" x2="210" y2="232" stroke="#dc2626" stroke-width="11" stroke-linecap="round" />
+              <line id="hourHandLine" x1="210" y1="210" x2="210" y2="112" stroke="#dc2626" stroke-width="12" stroke-linecap="round" />
+              <!-- 針尖箭頭指示 -->
+              <polygon id="hourHandTip" points="210,96 200,118 220,118" fill="#dc2626" />
+              <!-- 第四部分自由拖曳專用：加大觸控抓握熱區 -->
+              <circle id="hourDragHandle" cx="210" cy="112" r="26" fill="rgba(220,38,38,0.16)" stroke="#dc2626" stroke-width="2.5" stroke-dasharray="4,3" class="hidden draggable-hand" />
+            </g>
+
+            <!-- 8. 分針群組（較長、較修長） -->
+            <g id="minuteHandGroup" filter="url(#handShadow)">
+              <line id="minuteHandTail" x1="210" y1="210" x2="210" y2="238" stroke="#475569" stroke-width="7" stroke-linecap="round" />
+              <line id="minuteHandLine" x1="210" y1="210" x2="210" y2="62" stroke="#475569" stroke-width="8" stroke-linecap="round" />
+              <polygon id="minuteHandTip" points="210,46 203,68 217,68" fill="#475569" />
+              <!-- 第四部分自由拖曳專用：加大觸控抓握熱區 -->
+              <circle id="minuteDragHandle" cx="210" cy="66" r="28" fill="rgba(37,99,235,0.16)" stroke="#2563eb" stroke-width="2.5" stroke-dasharray="4,3" class="hidden draggable-hand" />
+            </g>
+
+            <!-- 9. 中心軸點 -->
+            <circle cx="210" cy="210" r="11" fill="#1e293b" stroke="#ffffff" stroke-width="3" />
+          </svg>
+        </div>
+      </section>
+    </main>
+
+    <!-- ==================== 底部教具元件／數字鍵盤區 ==================== -->
+    <footer class="shrink-0 bg-white border-t-2 border-slate-200 px-2.5 sm:px-4 pt-2.5 safe-bottom-bar shadow-[0_-4px_12px_rgba(15,23,42,0.05)] z-20">
+
+      <!-- 面板 A：1~12 小時選擇鍵盤（用於 Part 1 與 Part 3 步驟一） -->
+      <div id="keypadHourPanel" class="flex flex-col sm:flex-row items-stretch sm:items-center justify-center gap-2 max-w-5xl mx-auto">
+        <div id="hourKeysGrid" class="grid grid-cols-6 sm:grid-cols-12 gap-1.5 flex-1">
+          <!-- JS 生成 1~12 數字按鈕 -->
+        </div>
+        <div class="flex items-center gap-1.5 shrink-0">
+          <button id="btnHourAction" type="button"
+            class="touch-btn flex-1 sm:flex-none px-5 py-2.5 rounded-2xl bg-emerald-600 hover:bg-emerald-700 text-white font-black text-base shadow-md border-b-4 border-emerald-800 flex items-center justify-center gap-1.5">
+            <span>✅</span>
+            <span id="btnHourActionText">送出答案</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- 面板 B：0~9 分鐘輸入鍵盤（用於 Part 2 與 Part 3 步驟二） -->
+      <div id="keypadMinutePanel" class="hidden flex-col sm:flex-row items-stretch sm:items-center justify-center gap-2 max-w-5xl mx-auto">
+        <div id="minuteKeysGrid" class="grid grid-cols-5 sm:grid-cols-10 gap-1.5 flex-1">
+          <!-- JS 生成 0~9 數字按鈕 -->
+        </div>
+        <div class="flex items-center gap-1.5 shrink-0">
+          <button id="btnMinuteBackspace" type="button"
+            class="touch-btn px-3.5 py-2.5 rounded-2xl bg-slate-200 hover:bg-slate-300 text-slate-800 font-black text-base border-b-4 border-slate-400">
+            ⌫ 退格
+          </button>
+          <button id="btnPart3BackToHour" type="button"
+            class="hidden touch-btn px-3 py-2.5 rounded-2xl bg-blue-100 hover:bg-blue-200 text-blue-800 font-extrabold text-sm border-2 border-blue-300">
+            ◀ 改幾點
+          </button>
+          <button id="btnMinuteSubmit" type="button"
+            class="touch-btn flex-1 sm:flex-none px-5 py-2.5 rounded-2xl bg-emerald-600 hover:bg-emerald-700 text-white font-black text-base shadow-md border-b-4 border-emerald-800 flex items-center justify-center gap-1.5">
+            <span>✅</span>
+            <span>送出答案</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- 面板 C：自由轉動探索教具列（用於 Part 4） -->
+      <div id="exploreToolsPanel" class="hidden flex-col lg:flex-row items-center justify-between gap-2 max-w-6xl mx-auto">
+        <!-- 時間微調與進位按鈕 -->
+        <div class="flex flex-wrap items-center justify-center gap-1.5">
+          <button data-delta="-60" class="explore-step-btn touch-btn px-3 py-2 rounded-xl bg-red-50 hover:bg-red-100 text-red-700 font-black text-xs sm:text-sm border-2 border-red-200">-1小時</button>
+          <button data-delta="-5" class="explore-step-btn touch-btn px-3 py-2 rounded-xl bg-blue-50 hover:bg-blue-100 text-blue-700 font-black text-xs sm:text-sm border-2 border-blue-200">-5分</button>
+          <button data-delta="-1" class="explore-step-btn touch-btn px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 font-black text-xs sm:text-sm border-2 border-slate-300">-1分</button>
+          <button data-delta="1" class="explore-step-btn touch-btn px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 font-black text-xs sm:text-sm border-2 border-slate-300">+1分</button>
+          <button data-delta="5" class="explore-step-btn touch-btn px-3 py-2 rounded-xl bg-blue-50 hover:bg-blue-100 text-blue-700 font-black text-xs sm:text-sm border-2 border-blue-200">+5分</button>
+          <button data-delta="15" class="explore-step-btn touch-btn px-3 py-2 rounded-xl bg-blue-50 hover:bg-blue-100 text-blue-700 font-black text-xs sm:text-sm border-2 border-blue-200">+15分</button>
+          <button data-delta="60" class="explore-step-btn touch-btn px-3 py-2 rounded-xl bg-red-50 hover:bg-red-100 text-red-700 font-black text-xs sm:text-sm border-2 border-red-200">+1小時</button>
+        </div>
+
+        <!-- 視覺鷹架輔助開關 -->
+        <div class="flex flex-wrap items-center justify-center gap-1.5">
+          <button id="toggleExploreSector" type="button" class="touch-btn px-3 py-2 rounded-xl text-xs sm:text-sm font-extrabold border-2 border-slate-300 bg-white text-slate-700">
+            🔴 時針區間
+          </button>
+          <button id="toggleExploreFive" type="button" class="touch-btn px-3 py-2 rounded-xl text-xs sm:text-sm font-extrabold border-2 border-slate-300 bg-white text-slate-700">
+            🔢 5的倍數
+          </button>
+          <button id="toggleExploreExt" type="button" class="touch-btn px-3 py-2 rounded-xl text-xs sm:text-sm font-extrabold border-2 border-slate-300 bg-white text-slate-700">
+            📏 分針虛線
+          </button>
+        </div>
+      </div>
+    </footer>
+  </div>
+
+  <!-- =========================================================
+       覆蓋層 1：受試者登入／訪客雙軌介面
+       ========================================================= -->
+  <div id="loginOverlay" class="fixed inset-0 z-50 bg-slate-900/75 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-white w-full max-w-md rounded-3xl border-4 border-slate-200 shadow-2xl p-6 sm:p-7 animate-pop">
+      <div class="text-center mb-5">
+        <div class="inline-flex items-center justify-center w-16 h-16 rounded-2xl bg-red-100 text-4xl mb-3 shadow-inner">🕒</div>
+        <h2 class="text-2xl font-black text-slate-900">二年級報讀時刻</h2>
+        <p class="text-sm font-bold text-slate-500 mt-1">請輸入學生代碼開始練習，或使用訪客模式</p>
+      </div>
+
+      <div class="space-y-4">
+        <div>
+          <label for="studentIdInput" class="block text-sm font-extrabold text-slate-700 mb-1.5">
+            學生代碼（Student ID）
+          </label>
+          <input id="studentIdInput" type="text" autocomplete="off" placeholder="例如：S01、203A"
+            class="w-full px-4 py-3.5 rounded-2xl border-2 border-slate-300 focus:border-red-500 focus:outline-none text-lg font-bold text-slate-900 bg-slate-50" />
+          <p id="loginErrorMsg" class="hidden text-xs font-extrabold text-red-600 mt-1.5">
+            ⚠️ 請先輸入學生代碼，或點選下方「訪客模式」進入喔！
+          </p>
+        </div>
+
+        <button id="btnStartFormal" type="button"
+          class="touch-btn w-full py-3.5 rounded-2xl bg-red-600 hover:bg-red-700 text-white font-black text-lg shadow-lg border-b-4 border-red-800">
+          🚀 確認代碼並開始練習
+        </button>
+
+        <div class="relative py-1">
+          <div class="absolute inset-0 flex items-center"><div class="w-full border-t border-slate-200"></div></div>
+          <div class="relative flex justify-center"><span class="bg-white px-3 text-xs font-bold text-slate-400">或</span></div>
+        </div>
+
+        <button id="btnStartGuest" type="button"
+          class="touch-btn w-full py-3 rounded-2xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-extrabold text-sm sm:text-base border-2 border-slate-300">
+          👀 訪客模式（不輸入編號・不記錄歷程）
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- =========================================================
+       覆蓋層 2：答對高對比討論彈窗（提供「回到操作」與「下一題」）
+       ========================================================= -->
+  <div id="successModal" class="hidden fixed inset-0 z-40 bg-slate-900/70 backdrop-blur-xs flex items-center justify-center p-4">
+    <div class="bg-white w-full max-w-lg rounded-3xl border-4 border-emerald-500 shadow-2xl p-5 sm:p-6 animate-pop text-center">
+      <div class="inline-flex items-center justify-center w-16 h-16 rounded-full bg-emerald-100 text-4xl mb-2">🌟</div>
+      <h3 class="text-2xl sm:text-3xl font-black text-emerald-700">太棒了！答對囉！</h3>
+
+      <!-- 完整時刻心像回顧卡 -->
+      <div class="my-4 p-4 rounded-2xl bg-slate-50 border-2 border-slate-200">
+        <div id="successAnswerBig" class="text-3xl sm:text-4xl font-black text-slate-900 tabular-nums mb-2">
+          3 點多
+        </div>
+        <p id="successPraiseText" class="text-sm sm:text-base font-bold text-slate-700 leading-relaxed">
+          你先仔細觀察紅色時針的位置，發現它走過 3、還沒到 4，很有條理！
+        </p>
+      </div>
+
+      <!-- 雙按鈕：供師生檢討討論 或 進入下一題 -->
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 mt-4">
+        <button id="btnBackToManipulate" type="button"
+          class="touch-btn py-3.5 px-4 rounded-2xl bg-blue-50 hover:bg-blue-100 text-blue-800 font-black text-base border-2 border-blue-300 flex items-center justify-center gap-1.5">
+          <span>🔍</span>
+          <span>回到操作</span>
+        </button>
+        <button id="btnModalNextQ" type="button"
+          class="touch-btn py-3.5 px-4 rounded-2xl bg-emerald-600 hover:bg-emerald-700 text-white font-black text-base shadow-md border-b-4 border-emerald-800 flex items-center justify-center gap-1.5">
+          <span>🚀</span>
+          <span>下一題</span>
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- =========================================================
+       覆蓋層 3：教師端隱藏研究備援面板（連續點擊標題 5 次觸發）
+       ========================================================= -->
+  <div id="teacherModal" class="hidden fixed inset-0 z-50 bg-slate-900/80 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-white w-full max-w-lg rounded-3xl border-4 border-slate-700 shadow-2xl p-5 sm:p-6 animate-pop max-h-[90vh] overflow-y-auto">
+      <div class="flex items-center justify-between border-b-2 border-slate-200 pb-3 mb-4">
+        <div class="flex items-center gap-2">
+          <span class="text-2xl">📊</span>
+          <h3 class="text-xl font-black text-slate-900">教師端研究紀錄備援面板</h3>
+        </div>
+        <button id="btnCloseTeacher" type="button" class="touch-btn px-3 py-1 rounded-xl bg-slate-100 hover:bg-slate-200 font-black text-slate-700">✕</button>
+      </div>
+
+      <!-- 狀態儀表 -->
+      <div class="grid grid-cols-2 gap-2.5 mb-4 text-sm">
+        <div class="p-3 rounded-2xl bg-slate-50 border border-slate-200">
+          <div class="text-xs font-bold text-slate-500">目前受試狀態</div>
+          <div id="teacherStatusMode" class="text-base font-black text-slate-900 mt-0.5">-</div>
+        </div>
+        <div class="p-3 rounded-2xl bg-slate-50 border border-slate-200">
+          <div class="text-xs font-bold text-slate-500">GAS 雲端設定</div>
+          <div id="teacherGasStatus" class="text-base font-black text-slate-900 mt-0.5">-</div>
+        </div>
+        <div class="p-3 rounded-2xl bg-blue-50 border border-blue-200">
+          <div class="text-xs font-bold text-blue-700">本機已存總筆數</div>
+          <div id="teacherTotalLogs" class="text-2xl font-black text-blue-900 tabular-nums">0</div>
+        </div>
+        <div class="p-3 rounded-2xl bg-amber-50 border border-amber-200">
+          <div class="text-xs font-bold text-amber-700">待同步至試算表</div>
+          <div id="teacherUnsyncedLogs" class="text-2xl font-black text-amber-900 tabular-nums">0</div>
+        </div>
+      </div>
+
+      <!-- 操作回饋訊息條 -->
+      <div id="teacherToast" class="hidden mb-4 p-3 rounded-xl bg-emerald-50 border border-emerald-300 text-emerald-900 text-xs font-extrabold"></div>
+
+      <!-- 功能按鈕群 -->
+      <div class="space-y-2.5">
+        <button id="btnManualSync" type="button"
+          class="touch-btn w-full py-3 px-4 rounded-2xl bg-blue-600 hover:bg-blue-700 text-white font-black text-sm sm:text-base flex items-center justify-center gap-2">
+          <span>☁️</span><span>手動補傳未同步紀錄至試算表</span>
+        </button>
+
+        <button id="btnExportCsv" type="button"
+          class="touch-btn w-full py-3 px-4 rounded-2xl bg-emerald-600 hover:bg-emerald-700 text-white font-black text-sm sm:text-base flex items-center justify-center gap-2">
+          <span>📥</span><span>一鍵匯出 CSV（UTF-8 BOM・Excel 不亂碼）</span>
+        </button>
+
+        <button id="btnSwitchUser" type="button"
+          class="touch-btn w-full py-3 px-4 rounded-2xl bg-slate-100 hover:bg-slate-200 text-slate-800 font-extrabold text-sm sm:text-base border-2 border-slate-300 flex items-center justify-center gap-2">
+          <span>🔄</span><span>切換學生代碼／訪客模式</span>
+        </button>
+
+        <!-- 二次確認清除區（嚴禁使用 confirm()） -->
+        <div class="pt-2 border-t border-slate-200">
+          <button id="btnClearLogsStep1" type="button"
+            class="touch-btn w-full py-2.5 px-4 rounded-2xl bg-red-50 hover:bg-red-100 text-red-700 font-extrabold text-sm border-2 border-red-200">
+            🗑️ 清除本機暫存紀錄
+          </button>
+          <div id="clearConfirmBox" class="hidden mt-2 p-3 rounded-2xl bg-red-50 border-2 border-red-400 text-center space-y-2">
+            <p class="text-xs font-black text-red-800">⚠️ 確定要永久刪除所有本機紀錄嗎？建議先匯出 CSV 備份！</p>
+            <div class="grid grid-cols-2 gap-2">
+              <button id="btnClearCancel" type="button" class="touch-btn py-2 rounded-xl bg-white border border-slate-300 font-bold text-slate-700 text-sm">取消</button>
+              <button id="btnClearConfirm" type="button" class="touch-btn py-2 rounded-xl bg-red-600 text-white font-black text-sm">確定清除</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- =========================================================
+       核心 JavaScript（互動邏輯、SVG 動態繪製、毫秒級 Log RT 與後台串接）
+       ========================================================= -->
+  <script>
+    /**
+     * ======================================================================
+     * 【後台 Google Apps Script（GAS）串接設定】
+     * 教師部署至 GitHub Pages 後，請將 Google 試算表部署完成之
+     * Web App URL 貼於下方雙引號內。
+     * 若留空 ""，系統將自動僅儲存於本機 localStorage，不會產生任何錯誤。
+     * ======================================================================
+     */
+    const GAS_WEB_APP_URL = "";
+
+    const STORAGE_KEY = "grade2_clock_research_logs_v1";
+
+    /* ----------------------------------------------------------------------
+     * 1. 響應式可視視窗高度鎖定（相容平板瀏覽器工具列防遮擋）
+     * ---------------------------------------------------------------------- */
+    function updateViewportHeight() {
+      const h = window.visualViewport ? window.visualViewport.height : window.innerHeight;
+      document.documentElement.style.setProperty("--app-height", `${Math.round(h)}px`);
+    }
+    if (window.visualViewport) {
+      window.visualViewport.addEventListener("resize", updateViewportHeight);
+    }
+    window.addEventListener("resize", updateViewportHeight);
+    window.addEventListener("orientationchange", () => setTimeout(updateViewportHeight, 120));
+
+    /* ----------------------------------------------------------------------
+     * 2. 輕量 Web Audio API 合成回饋音效（無外部音檔依賴，支援一鍵靜音）
+     * ---------------------------------------------------------------------- */
+    const SoundFX = {
+      enabled: true,
+      ctx: null,
+      ensureContext() {
+        if (!this.enabled) return null;
+        try {
+          if (!this.ctx) {
+            const AudioCtx = window.AudioContext || window.webkitAudioContext;
+            if (AudioCtx) this.ctx = new AudioCtx();
+          }
+          if (this.ctx && this.ctx.state === "suspended") {
+            this.ctx.resume();
+          }
+          return this.ctx;
+        } catch (e) {
+          return null;
+        }
+      },
+      playTone(freq, duration = 0.08, type = "sine", gainVal = 0.12, delay = 0) {
+        const ctx = this.ensureContext();
+        if (!ctx) return;
+        try {
+          const now = ctx.currentTime + delay;
+          const osc = ctx.createOscillator();
+          const gain = ctx.createGain();
+          osc.type = type;
+          osc.frequency.setValueAtTime(freq, now);
+          gain.gain.setValueAtTime(0.001, now);
+          gain.gain.exponentialRampToValueAtTime(gainVal, now + 0.01);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + duration);
+          osc.connect(gain);
+          gain.connect(ctx.destination);
+          osc.start(now);
+          osc.stop(now + duration + 0.02);
+        } catch (e) {}
+      },
+      tap() {
+        this.playTone(540, 0.06, "triangle", 0.08);
+      },
+      hint() {
+        this.playTone(660, 0.09, "sine", 0.1, 0);
+        this.playTone(880, 0.12, "sine", 0.1, 0.07);
+      },
+      success() {
+        this.playTone(523.25, 0.12, "sine", 0.12, 0);
+        this.playTone(659.25, 0.12, "sine", 0.12, 0.1);
+        this.playTone(783.99, 0.22, "sine", 0.14, 0.2);
+      },
+      gentleTry() {
+        this.playTone(340, 0.14, "sine", 0.09, 0);
+        this.playTone(300, 0.16, "sine", 0.08, 0.1);
+      },
+      carry() {
+        this.playTone(587.33, 0.09, "triangle", 0.11, 0);
+        this.playTone(880, 0.16, "triangle", 0.12, 0.08);
+      }
+    };
+
+    /* ----------------------------------------------------------------------
+     * 3. 智慧隨機出題引擎（針對國小二年級特教學生：無限隨機＋避免短期重複＋由淺入深）
+     * ---------------------------------------------------------------------- */
+    const RandomQuestionGenerator = {
+      randInt(min, max) {
+        return Math.floor(Math.random() * (max - min + 1)) + min;
+      },
+
+      /**
+       * 依不同單元產生符合教學目標的隨機時刻題目
+       * @param {'part1'|'part2'|'part3'} mode
+       * @param {Array} recentList 最近出過的題目陣列（用於防重複）
+       * @param {number} seqNum 該單元已出題序號（從 1 開始）
+       */
+      generate(mode, recentList = [], seqNum = 1) {
+        const recent = recentList.slice(-4);
+        let h = 1;
+        let m = 15;
+        let attempts = 0;
+
+        while (attempts < 40) {
+          attempts++;
+          if (mode === "part1") {
+            // 第一部分（幾點多）：隨機 1~12 點；分鐘取 10~55（避免視覺像整點，並約 40% 安排 40~55 關鍵迷思區間）
+            h = this.randInt(1, 12);
+            const useChallengeZone = seqNum > 1 && Math.random() < 0.4;
+            m = useChallengeZone ? this.randInt(40, 55) : this.randInt(10, 39);
+
+            // 避免與最近 3 題出現相同的小時
+            const recentHours = recent.slice(-3).map((q) => q.h);
+            if (!recentHours.includes(h)) break;
+
+          } else if (mode === "part2") {
+            // 第二部分（幾分）：前 2 題優先出 5 的倍數建立成功經驗，第 3 題起混合 5 的倍數與任意分鐘（1~59）
+            h = this.randInt(1, 12);
+            const useFiveMultiple = seqNum <= 2 || Math.random() < 0.3;
+            if (useFiveMultiple) {
+              m = this.randInt(1, 11) * 5; // 5, 10, 15 ... 55
+            } else {
+              // 產生非 5 倍數的 1~59 分鐘
+              do {
+                m = this.randInt(1, 59);
+              } while (m % 5 === 0);
+            }
+
+            // 避免與最近 4 題出現相同的分鐘
+            const recentMins = recent.map((q) => q.m);
+            if (!recentMins.includes(m)) break;
+
+          } else if (mode === "part3") {
+            // 第三部分（幾點幾分）：先問幾點多再問幾分，分鐘取 5~58 確保時針明確位於區間內
+            h = this.randInt(1, 12);
+            const useFiveMultiple = seqNum === 1 || Math.random() < 0.3;
+            if (useFiveMultiple) {
+              m = this.randInt(1, 11) * 5;
+            } else {
+              m = this.randInt(5, 58);
+            }
+
+            const prev = recent[recent.length - 1];
+            const dupExact = recent.some((q) => q.h === h && q.m === m);
+            const sameHourAsLast = prev && prev.h === h;
+            if (!dupExact && !sameHourAsLast) break;
+          }
+        }
+
+        const prefix = mode === "part1" ? "P1" : (mode === "part2" ? "P2" : "P3");
+        const id = `${prefix}_R${String(seqNum).padStart(2, "0")}_${String(h).padStart(2, "0")}${String(m).padStart(2, "0")}`;
+        return { id, h, m };
+      }
+    };
+
+    /* ----------------------------------------------------------------------
+     * 4. 全域應用狀態管理
+     * ---------------------------------------------------------------------- */
+    const state = {
+      // 受試者與研究模式狀態
+      studentId: "",
+      isGuest: false,
+      loggedIn: false,
+
+      // 目前單元模式：'part1' | 'part2' | 'part3' | 'part4'
+      mode: "part1",
+      // 動態隨機題目歷程清單與當前題目索引（支援無限隨機出題與回看上一題）
+      questionLists: { part1: [], part2: [], part3: [] },
+      qIndex: { part1: 0, part2: 0, part3: 0 },
+
+      // 當前鐘面顯示時刻（h: 1~12, m: 0~59）
+      clockHour: 3,
+      clockMinute: 20,
+
+      // 第四部分自由探索總分鐘數（0 ~ 719 循環，用來平滑計算跨 12 點進位）
+      exploreTotalMinutes: 3 * 60 + 0,
+      exploreOpts: {
+        showSector: false,
+        showFive: false,
+        showExt: false
+      },
+
+      // 作答輸入狀態
+      inputHour: null,       // 整數 1~12 或 null
+      inputMinuteStr: "",    // 最多兩位數字串，如 "", "5", "25"
+      part3Step: "hour",     // 'hour' | 'minute'
+      hintActive: false,     // 是否已開啟提示
+      questionSolved: false, // 該題是否已答對（供「回到操作」狀態保留）
+
+      // Undo 歷程堆疊
+      historyStack: []
+    };
+
+    /* ----------------------------------------------------------------------
+     * 5. 毫秒級認知負荷研究紀錄器（performance.now()）
+     * ---------------------------------------------------------------------- */
+    const ResearchLogger = {
+      trialStartTime: 0,
+      firstActionTime: null,
+      lastEventTime: 0,
+      maxPauseMs: 0,
+      dragCount: 0,
+      totalDragMs: 0,
+      activeDragStart: null,
+      undoCount: 0,
+      resetCount: 0,
+      predictionChoice: "",
+      attemptCount: 0,
+      events: [],
+
+      getModeCode() {
+        const map = {
+          part1: "Part1_ReadHour",
+          part2: "Part2_ReadMinute",
+          part3: "Part3_ReadBoth",
+          part4: "Part4_FreeExplore"
+        };
+        return map[state.mode] || state.mode;
+      },
+
+      getCurrentTrialId() {
+        if (state.mode === "part4") return "P4_FreeExplore";
+        const q = state.questionLists[state.mode][state.qIndex[state.mode]];
+        return q ? q.id : "UNKNOWN";
+      },
+
+      startTrial() {
+        const now = performance.now();
+        this.trialStartTime = now;
+        this.firstActionTime = null;
+        this.lastEventTime = now;
+        this.maxPauseMs = 0;
+        this.dragCount = 0;
+        this.totalDragMs = 0;
+        this.activeDragStart = null;
+        this.undoCount = 0;
+        this.resetCount = 0;
+        this.predictionChoice = "";
+        this.attemptCount = 0;
+        this.events = [{
+          t: 0,
+          type: "trial_start",
+          el: this.getModeCode(),
+          detail: this.getCurrentTrialId()
+        }];
+      },
+
+      logEvent(type, el, detail = "") {
+        if (!state.loggedIn) return;
+        const now = performance.now();
+        const relT = Math.max(0, Math.round(now - this.trialStartTime));
+
+        // 更新首次反應潛伏期（排除 trial_start）
+        if (type !== "trial_start" && this.firstActionTime === null) {
+          this.firstActionTime = now;
+        }
+
+        // 更新任兩次連續操作的最長停頓間隔
+        const gap = Math.max(0, Math.round(now - this.lastEventTime));
+        if (gap > this.maxPauseMs) {
+          this.maxPauseMs = gap;
+        }
+        this.lastEventTime = now;
+
+        // 統計特定指標
+        if (type === "undo") this.undoCount += 1;
+        if (type === "reset") this.resetCount += 1;
+        if (type === "predict") this.predictionChoice = detail;
+        if (type === "drag_start") {
+          this.activeDragStart = now;
+        }
+        if (type === "drag_end" && this.activeDragStart !== null) {
+          const dragDur = Math.max(0, Math.round(now - this.activeDragStart));
+          this.dragCount += 1;
+          this.totalDragMs += dragDur;
+          this.activeDragStart = null;
+        }
+
+        this.events.push({ t: relT, type, el, detail: String(detail) });
+      },
+
+      /**
+       * 完成一次驗證（或離開自由探索有操作時），整理為 14 欄雙層紀錄並存檔＋非同步上傳
+       */
+      commitRecord(isCorrect, verifyDetail = "") {
+        if (!state.loggedIn || state.isGuest) return; // 訪客模式不寫入本機亦不上傳
+
+        const now = performance.now();
+        const totalRtMs = Math.max(0, Math.round(now - this.trialStartTime));
+        const firstLatencyMs = this.firstActionTime !== null
+          ? Math.max(0, Math.round(this.firstActionTime - this.trialStartTime))
+          : totalRtMs;
+        const avgDragMs = this.dragCount > 0
+          ? Math.round(this.totalDragMs / this.dragCount)
+          : 0;
+
+        this.attemptCount += 1;
+        this.logEvent("verify", "submit_btn", `${verifyDetail} (try:${this.attemptCount})`);
+
+        const payload = {
+          timestamp: new Date().toISOString(),
+          student_id: state.studentId,
+          unit_mode: this.getModeCode(),
+          trial_id: this.getCurrentTrialId(),
+          total_rt_ms: totalRtMs,
+          first_action_latency_ms: firstLatencyMs,
+          drag_count: this.dragCount,
+          avg_drag_ms: avgDragMs,
+          max_pause_ms: this.maxPauseMs,
+          undo_count: this.undoCount,
+          reset_count: this.resetCount,
+          prediction_choice: this.predictionChoice,
+          is_correct: isCorrect ? 1 : 0,
+          event_log_json: JSON.stringify(this.events)
+        };
+
+        StorageSync.saveAndSync(payload);
+      }
+    };
+
+    /* ----------------------------------------------------------------------
+     * 6. 本機離線暫存、GAS 非同步串接、斷網補傳與 CSV 匯出模組
+     * ---------------------------------------------------------------------- */
+    const StorageSync = {
+      loadAll() {
+        try {
+          const raw = localStorage.getItem(STORAGE_KEY);
+          return raw ? JSON.parse(raw) : [];
+        } catch (e) {
+          return [];
+        }
+      },
+
+      saveAll(records) {
+        try {
+          localStorage.setItem(STORAGE_KEY, JSON.stringify(records));
+        } catch (e) {
+          console.error("寫入 localStorage 失敗:", e);
+        }
+        updateHeaderStatusUI();
+      },
+
+      saveAndSync(payload) {
+        const records = this.loadAll();
+        records.push({ synced: false, data: payload });
+        this.saveAll(records);
+        this.syncPending();
+      },
+
+      async syncPending() {
+        if (!GAS_WEB_APP_URL || !GAS_WEB_APP_URL.trim()) {
+          return { attempted: 0, synced: 0, reason: "no_url" };
+        }
+        if (!navigator.onLine) {
+          return { attempted: 0, synced: 0, reason: "offline" };
+        }
+
+        const records = this.loadAll();
+        let attempted = 0;
+        let syncedNow = 0;
+
+        for (let i = 0; i < records.length; i++) {
+          if (records[i].synced) continue;
+          attempted++;
+          try {
+            await fetch(GAS_WEB_APP_URL.trim(), {
+              method: "POST",
+              mode: "no-cors",
+              headers: { "Content-Type": "text/plain;charset=utf-8" },
+              body: JSON.stringify(records[i].data)
+            });
+            records[i].synced = true;
+            syncedNow++;
+          } catch (err) {
+            // 網路異常時保持 synced: false，待下次恢復連線再自動補送
+            console.warn("GAS 上傳失敗，已保留於本機待補送:", err);
+          }
+        }
+
+        if (syncedNow > 0) {
+          this.saveAll(records);
+        }
+        return { attempted, synced: syncedNow, reason: "ok" };
+      },
+
+      exportCSV() {
+        const records = this.loadAll();
+        const headers = [
+          "timestamp", "student_id", "unit_mode", "trial_id",
+          "total_rt_ms", "first_action_latency_ms", "drag_count", "avg_drag_ms",
+          "max_pause_ms", "undo_count", "reset_count", "prediction_choice",
+          "is_correct", "event_log_json"
+        ];
+
+        const escapeCell = (val) => {
+          const str = val === null || val === undefined ? "" : String(val);
+          return `"${str.replace(/"/g, '""')}"`;
+        };
+
+        const rows = [headers.join(",")];
+        records.forEach((rec) => {
+          const d = rec.data;
+          rows.push(headers.map((h) => escapeCell(d[h])).join(","));
+        });
+
+        // 加上 UTF-8 BOM (\uFEFF) 確保 Excel 開啟繁體中文不亂碼
+        const csvContent = "\uFEFF" + rows.join("\r\n");
+        const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement("a");
+        const dateTag = new Date().toISOString().slice(0, 10);
+        link.href = url;
+        link.download = `grade2_clock_logs_${dateTag}.csv`;
+        document.body.appendChild(link);
+        link.click();
+        document.body.removeChild(link);
+        URL.revokeObjectURL(url);
+      },
+
+      clearAll() {
+        try {
+          localStorage.removeItem(STORAGE_KEY);
+        } catch (e) {}
+        updateHeaderStatusUI();
+      }
+    };
+
+    // 網路恢復時自動批次補送未同步紀錄
+    window.addEventListener("online", () => {
+      StorageSync.syncPending();
+    });
+
+    /* ----------------------------------------------------------------------
+     * 7. DOM 參照快取
+     * ---------------------------------------------------------------------- */
+    const DOM = {
+      secretTeacherTrigger: document.getElementById("secretTeacherTrigger"),
+      headerStudentBadge: document.getElementById("headerStudentBadge"),
+      headerSyncDot: document.getElementById("headerSyncDot"),
+      modeTabs: document.querySelectorAll(".mode-tab"),
+      btnHint: document.getElementById("btnHint"),
+      btnUndo: document.getElementById("btnUndo"),
+      btnReset: document.getElementById("btnReset"),
+      btnSound: document.getElementById("btnSound"),
+
+      trialBadge: document.getElementById("trialBadge"),
+      focusTag: document.getElementById("focusTag"),
+      questionNavWrap: document.getElementById("questionNavWrap"),
+      btnPrevQ: document.getElementById("btnPrevQ"),
+      btnRandomQ: document.getElementById("btnRandomQ"),
+      btnNextQ: document.getElementById("btnNextQ"),
+
+      promptTitle: document.getElementById("promptTitle"),
+      promptSub: document.getElementById("promptSub"),
+      part3StepIndicator: document.getElementById("part3StepIndicator"),
+      slotHourBtn: document.getElementById("slotHourBtn"),
+      slotMinuteBtn: document.getElementById("slotMinuteBtn"),
+      displayHourVal: document.getElementById("displayHourVal"),
+      displayHourUnit: document.getElementById("displayHourUnit"),
+      displayMoreTag: document.getElementById("displayMoreTag"),
+      displayMinuteVal: document.getElementById("displayMinuteVal"),
+      digitalClockWrap: document.getElementById("digitalClockWrap"),
+      digitalHour: document.getElementById("digitalHour"),
+      digitalMinute: document.getElementById("digitalMinute"),
+
+      carryBanner: document.getElementById("carryBanner"),
+      carryBannerText: document.getElementById("carryBannerText"),
+      predictBox: document.getElementById("predictBox"),
+      predictQuestion: document.getElementById("predictQuestion"),
+      predictOptions: document.getElementById("predictOptions"),
+      feedbackBox: document.getElementById("feedbackBox"),
+      feedbackIcon: document.getElementById("feedbackIcon"),
+      feedbackText: document.getElementById("feedbackText"),
+
+      hintStatusBadge: document.getElementById("hintStatusBadge"),
+      dragGuideBadge: document.getElementById("dragGuideBadge"),
+      legendHourSwatch: document.getElementById("legendHourSwatch"),
+      legendMinuteSwatch: document.getElementById("legendMinuteSwatch"),
+
+      clockSvg: document.getElementById("clockSvg"),
+      clockTicks: document.getElementById("clockTicks"),
+      clockNumbers: document.getElementById("clockNumbers"),
+      hourSectorMask: document.getElementById("hourSectorMask"),
+      minuteSweepMask: document.getElementById("minuteSweepMask"),
+      minuteExtensionGroup: document.getElementById("minuteExtensionGroup"),
+      minuteExtLine: document.getElementById("minuteExtLine"),
+      minuteExtDot: document.getElementById("minuteExtDot"),
+      minuteExtBadge: document.getElementById("minuteExtBadge"),
+      minuteExtBadgeBg: document.getElementById("minuteExtBadgeBg"),
+      minuteExtBadgeText: document.getElementById("minuteExtBadgeText"),
+
+      hourHandGroup: document.getElementById("hourHandGroup"),
+      hourHandTail: document.getElementById("hourHandTail"),
+      hourHandLine: document.getElementById("hourHandLine"),
+      hourHandTip: document.getElementById("hourHandTip"),
+      hourDragHandle: document.getElementById("hourDragHandle"),
+
+      minuteHandGroup: document.getElementById("minuteHandGroup"),
+      minuteHandTail: document.getElementById("minuteHandTail"),
+      minuteHandLine: document.getElementById("minuteHandLine"),
+      minuteHandTip: document.getElementById("minuteHandTip"),
+      minuteDragHandle: document.getElementById("minuteDragHandle"),
+
+      keypadHourPanel: document.getElementById("keypadHourPanel"),
+      hourKeysGrid: document.getElementById("hourKeysGrid"),
+      btnHourAction: document.getElementById("btnHourAction"),
+      btnHourActionText: document.getElementById("btnHourActionText"),
+
+      keypadMinutePanel: document.getElementById("keypadMinutePanel"),
+      minuteKeysGrid: document.getElementById("minuteKeysGrid"),
+      btnMinuteBackspace: document.getElementById("btnMinuteBackspace"),
+      btnPart3BackToHour: document.getElementById("btnPart3BackToHour"),
+      btnMinuteSubmit: document.getElementById("btnMinuteSubmit"),
+
+      exploreToolsPanel: document.getElementById("exploreToolsPanel"),
+      toggleExploreSector: document.getElementById("toggleExploreSector"),
+      toggleExploreFive: document.getElementById("toggleExploreFive"),
+      toggleExploreExt: document.getElementById("toggleExploreExt"),
+
+      loginOverlay: document.getElementById("loginOverlay"),
+      studentIdInput: document.getElementById("studentIdInput"),
+      loginErrorMsg: document.getElementById("loginErrorMsg"),
+      btnStartFormal: document.getElementById("btnStartFormal"),
+      btnStartGuest: document.getElementById("btnStartGuest"),
+
+      successModal: document.getElementById("successModal"),
+      successAnswerBig: document.getElementById("successAnswerBig"),
+      successPraiseText: document.getElementById("successPraiseText"),
+      btnBackToManipulate: document.getElementById("btnBackToManipulate"),
+      btnModalNextQ: document.getElementById("btnModalNextQ"),
+
+      teacherModal: document.getElementById("teacherModal"),
+      btnCloseTeacher: document.getElementById("btnCloseTeacher"),
+      teacherStatusMode: document.getElementById("teacherStatusMode"),
+      teacherGasStatus: document.getElementById("teacherGasStatus"),
+      teacherTotalLogs: document.getElementById("teacherTotalLogs"),
+      teacherUnsyncedLogs: document.getElementById("teacherUnsyncedLogs"),
+      teacherToast: document.getElementById("teacherToast"),
+      btnManualSync: document.getElementById("btnManualSync"),
+      btnExportCsv: document.getElementById("btnExportCsv"),
+      btnSwitchUser: document.getElementById("btnSwitchUser"),
+      btnClearLogsStep1: document.getElementById("btnClearLogsStep1"),
+      clearConfirmBox: document.getElementById("clearConfirmBox"),
+      btnClearCancel: document.getElementById("btnClearCancel"),
+      btnClearConfirm: document.getElementById("btnClearConfirm")
+    };
+
+    /* ----------------------------------------------------------------------
+     * 8. SVG 時鐘幾何繪製（刻度、數字、半透明紅色區間扇形、分針延長虛線）
+     * ---------------------------------------------------------------------- */
+    const CX = 210;
+    const CY = 210;
+    const CLOCK_RADIUS = 184;
+
+    function polarToCartesian(cx, cy, radius, angleDeg) {
+      const rad = ((angleDeg - 90) * Math.PI) / 180;
+      return {
+        x: cx + radius * Math.cos(rad),
+        y: cy + radius * Math.sin(rad)
+      };
+    }
+
+    /**
+     * 建立扇形路徑（用於第一部分與第三部分「時針區間半透明紅色遮罩」）
+     * 例如 3 點多 => startDeg = 90 (3點), endDeg = 120 (4點)
+     */
+    function createSectorPath(cx, cy, radius, startDeg, endDeg) {
+      let sweep = endDeg - startDeg;
+      if (sweep < 0) sweep += 360;
+      const start = polarToCartesian(cx, cy, radius, startDeg);
+      const end = polarToCartesian(cx, cy, radius, endDeg);
+      const largeArcFlag = sweep > 180 ? 1 : 0;
+      return `M ${cx} ${cy} L ${start.x.toFixed(2)} ${start.y.toFixed(2)} A ${radius} ${radius} 0 ${largeArcFlag} 1 ${end.x.toFixed(2)} ${end.y.toFixed(2)} Z`;
+    }
+
+    /**
+     * 初始化 60 格靜態刻度（等分提示線使用灰色實線 #94a3b8，整點 5 分加粗深色）
+     */
+    function buildClockTicks() {
+      const svgNS = "http://www.w3.org/2000/svg";
+      DOM.clockTicks.innerHTML = "";
+      for (let i = 0; i < 60; i++) {
+        const angle = i * 6;
+        const isFive = i % 5 === 0;
+        const outerR = 180;
+        const innerR = isFive ? 162 : 170;
+        const p1 = polarToCartesian(CX, CY, innerR, angle);
+        const p2 = polarToCartesian(CX, CY, outerR, angle);
+
+        const line = document.createElementNS(svgNS, "line");
+        line.setAttribute("x1", p1.x.toFixed(2));
+        line.setAttribute("y1", p1.y.toFixed(2));
+        line.setAttribute("x2", p2.x.toFixed(2));
+        line.setAttribute("y2", p2.y.toFixed(2));
+        // 遵守規範：等分提示線統一使用灰色實線 #94a3b8；每 5 分大刻度加深方便二年級對位
+        line.setAttribute("stroke", isFive ? "#1e293b" : "#94a3b8");
+        line.setAttribute("stroke-width", isFive ? "4" : "2");
+        line.setAttribute("stroke-linecap", "round");
+        DOM.clockTicks.appendChild(line);
+      }
+    }
+
+    /**
+     * 繪製鐘面數字：可切換「標準 1~12」或「五個一數 5、10、15...60」
+     */
+    function renderClockNumbers(showFiveMultiples, highlightHourNum = null) {
+      const svgNS = "http://www.w3.org/2000/svg";
+      DOM.clockNumbers.innerHTML = "";
+
+      for (let n = 1; n <= 12; n++) {
+        const angle = n * 30;
+        const pos = polarToCartesian(CX, CY, 138, angle);
+        const g = document.createElementNS(svgNS, "g");
+
+        // 若開啟「5的倍數」提示，替換原本 1~12 為 5, 10, 15...60 並加醒目徽章底色
+        if (showFiveMultiples) {
+          const minuteVal = n * 5;
+          const badge = document.createElementNS(svgNS, "circle");
+          badge.setAttribute("cx", pos.x.toFixed(2));
+          badge.setAttribute("cy", pos.y.toFixed(2));
+          badge.setAttribute("r", "19");
+          badge.setAttribute("fill", "#fef3c7");
+          badge.setAttribute("stroke", "#f59e0b");
+          badge.setAttribute("stroke-width", "2.5");
+          g.appendChild(badge);
+
+          const txt = document.createElementNS(svgNS, "text");
+          txt.setAttribute("x", pos.x.toFixed(2));
+          txt.setAttribute("y", (pos.y + 7).toFixed(2));
+          txt.setAttribute("text-anchor", "middle");
+          txt.setAttribute("font-size", "20");
+          txt.setAttribute("font-weight", "900");
+          txt.setAttribute("fill", "#b91c1c");
+          txt.textContent = String(minuteVal);
+          g.appendChild(txt);
+        } else {
+          // 判斷是否為時針區間的起始大數字（開啟時針提示時稍微強調）
+          const isStartHighlight = highlightHourNum === n;
+          if (isStartHighlight) {
+            const halo = document.createElementNS(svgNS, "circle");
+            halo.setAttribute("cx", pos.x.toFixed(2));
+            halo.setAttribute("cy", pos.y.toFixed(2));
+            halo.setAttribute("r", "21");
+            halo.setAttribute("fill", "rgba(254, 226, 226, 0.92)");
+            halo.setAttribute("stroke", "#dc2626");
+            halo.setAttribute("stroke-width", "2.5");
+            g.appendChild(halo);
+          }
+
+          const txt = document.createElementNS(svgNS, "text");
+          txt.setAttribute("x", pos.x.toFixed(2));
+          txt.setAttribute("y", (pos.y + 9).toFixed(2));
+          txt.setAttribute("text-anchor", "middle");
+          txt.setAttribute("font-size", "27");
+          txt.setAttribute("font-weight", "900");
+          txt.setAttribute("fill", isStartHighlight ? "#dc2626" : "#0f172a");
+          txt.textContent = String(n);
+          g.appendChild(txt);
+        }
+
+        DOM.clockNumbers.appendChild(g);
+      }
+    }
+
+    /**
+     * 設定時針與分針色彩（依各部分教學需求動態變色）
+     */
+    function setHandsStyle(hourColor, minuteColor, emphasizeHour, emphasizeMinute) {
+      DOM.hourHandTail.setAttribute("stroke", hourColor);
+      DOM.hourHandLine.setAttribute("stroke", hourColor);
+      DOM.hourHandTip.setAttribute("fill", hourColor);
+
+      DOM.minuteHandTail.setAttribute("stroke", minuteColor);
+      DOM.minuteHandLine.setAttribute("stroke", minuteColor);
+      DOM.minuteHandTip.setAttribute("fill", minuteColor);
+
+      DOM.hourHandGroup.style.opacity = emphasizeHour ? "1" : "0.52";
+      DOM.minuteHandGroup.style.opacity = emphasizeMinute ? "1" : "0.45";
+
+      DOM.legendHourSwatch.style.backgroundColor = hourColor;
+      DOM.legendMinuteSwatch.style.backgroundColor = minuteColor;
+    }
+
+    /**
+     * 核心鐘面繪製函式：依目前時刻與模式即時更新所有指針、遮罩、虛線與數字
+     */
+    function renderClock() {
+      const h = state.clockHour;     // 1 ~ 12
+      const m = state.clockMinute;   // 0 ~ 59
+
+      // 真實物理連動角度
+      const minuteAngle = m * 6;
+      const hourAngle = ((h % 12) * 30) + (m * 0.5);
+
+      DOM.hourHandGroup.setAttribute("transform", `rotate(${hourAngle.toFixed(2)} ${CX} ${CY})`);
+      DOM.minuteHandGroup.setAttribute("transform", `rotate(${minuteAngle.toFixed(2)} ${CX} ${CY})`);
+
+      // 決定各視覺提示開關
+      let showHourSector = false;
+      let showFiveLabels = false;
+      let showMinuteExt = false;
+
+      if (state.mode === "part1") {
+        // 第一部分：時針紅色，提示顯示半透明紅色區間遮罩
+        setHandsStyle("#dc2626", "#94a3b8", true, false);
+        showHourSector = state.hintActive;
+      } else if (state.mode === "part2") {
+        // 第二部分：分針紅色，提示顯示分針虛線延長至刻度 ＋ 5,10,15...60 標示
+        setHandsStyle("#94a3b8", "#dc2626", false, true);
+        showFiveLabels = state.hintActive;
+        showMinuteExt = state.hintActive;
+      } else if (state.mode === "part3") {
+        // 第三部分：先問幾點多（時針紅），再問幾分（分針紅）
+        if (state.part3Step === "hour") {
+          setHandsStyle("#dc2626", "#64748b", true, false);
+          showHourSector = state.hintActive;
+        } else {
+          setHandsStyle("#2563eb", "#dc2626", true, true);
+          showFiveLabels = state.hintActive;
+          showMinuteExt = state.hintActive;
+        }
+      } else if (state.mode === "part4") {
+        // 第四部分：自由轉動（時針紅、分針藍，雙針清晰顯示且可自由開啟輔助）
+        setHandsStyle("#dc2626", "#2563eb", true, true);
+        showHourSector = state.exploreOpts.showSector;
+        showFiveLabels = state.exploreOpts.showFive;
+        showMinuteExt = state.exploreOpts.showExt;
+      }
+
+      // 1) 繪製時針區間半透明紅色扇形遮罩（例如 3~4 之間）
+      if (showHourSector) {
+        const startDeg = (h % 12) * 30;
+        const endDeg = startDeg + 30;
+        DOM.hourSectorMask.setAttribute("d", createSectorPath(CX, CY, 182, startDeg, endDeg));
+        DOM.hourSectorMask.classList.remove("hidden");
+      } else {
+        DOM.hourSectorMask.classList.add("hidden");
+      }
+
+      // 2) 繪製分針虛線延長至刻度（以及淡色掃過輔助區）
+      if (showMinuteExt) {
+        const extEnd = polarToCartesian(CX, CY, 180, minuteAngle);
+        const startFromTip = polarToCartesian(CX, CY, 44, minuteAngle);
+        DOM.minuteExtLine.setAttribute("x1", startFromTip.x.toFixed(2));
+        DOM.minuteExtLine.setAttribute("y1", startFromTip.y.toFixed(2));
+        DOM.minuteExtLine.setAttribute("x2", extEnd.x.toFixed(2));
+        DOM.minuteExtLine.setAttribute("y2", extEnd.y.toFixed(2));
+
+        DOM.minuteExtDot.setAttribute("cx", extEnd.x.toFixed(2));
+        DOM.minuteExtDot.setAttribute("cy", extEnd.y.toFixed(2));
+        DOM.minuteExtensionGroup.classList.remove("hidden");
+
+        // 在鐘面上顯示從 12 點鐘走到目前分針的極淡扇形，協助理解分鐘累積
+        if (m > 0) {
+          DOM.minuteSweepMask.setAttribute("d", createSectorPath(CX, CY, 180, 0, minuteAngle));
+          DOM.minuteSweepMask.classList.remove("hidden");
+        } else {
+          DOM.minuteSweepMask.classList.add("hidden");
+        }
+      } else {
+        DOM.minuteExtensionGroup.classList.add("hidden");
+        DOM.minuteSweepMask.classList.add("hidden");
+      }
+
+      // 3) 重繪鐘面數字（1~12 或 5, 10, 15...60）
+      renderClockNumbers(showFiveLabels, showHourSector ? h : null);
+
+      // 4) 第四部分顯示拖曳抓握提示圓圈
+      const isExplore = state.mode === "part4";
+      DOM.hourDragHandle.classList.toggle("hidden", !isExplore);
+      DOM.minuteDragHandle.classList.toggle("hidden", !isExplore);
+      DOM.dragGuideBadge.classList.toggle("hidden", !isExplore);
+
+      // 5) 提示徽章狀態
+      const anyHintVisible = isExplore
+        ? (state.exploreOpts.showSector || state.exploreOpts.showFive || state.exploreOpts.showExt)
+        : state.hintActive;
+      DOM.hintStatusBadge.classList.toggle("hidden", !anyHintVisible);
+    }
+
+    /* ----------------------------------------------------------------------
+     * 9. 底部數字鍵盤建構（大觸控按鈕 >= 44px）
+     * ---------------------------------------------------------------------- */
+    function buildKeypads() {
+      // 建立 1~12 小時選擇鍵盤
+      DOM.hourKeysGrid.innerHTML = "";
+      for (let h = 1; h <= 12; h++) {
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.dataset.hourVal = String(h);
+        btn.className = "hour-key touch-btn py-2.5 rounded-xl bg-slate-100 hover:bg-red-50 text-slate-900 font-black text-lg sm:text-xl border-2 border-slate-300 shadow-xs";
+        btn.textContent = String(h);
+        btn.addEventListener("click", () => handleHourKeyTap(h));
+        DOM.hourKeysGrid.appendChild(btn);
+      }
+
+      // 建立 0~9 分鐘數字鍵盤
+      DOM.minuteKeysGrid.innerHTML = "";
+      const digits = [1, 2, 3, 4, 5, 6, 7, 8, 9, 0];
+      digits.forEach((d) => {
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.dataset.digitVal = String(d);
+        btn.className = "minute-key touch-btn py-2.5 rounded-xl bg-slate-100 hover:bg-red-50 text-slate-900 font-black text-lg sm:text-xl border-2 border-slate-300 shadow-xs";
+        btn.textContent = String(d);
+        btn.addEventListener("click", () => handleMinuteDigitTap(d));
+        DOM.minuteKeysGrid.appendChild(btn);
+      });
+    }
+
+    /* ----------------------------------------------------------------------
+     * 10. 操作歷程快照（支援 Undo / Reset）
+     * ---------------------------------------------------------------------- */
+    function pushHistorySnapshot() {
+      state.historyStack.push({
+        inputHour: state.inputHour,
+        inputMinuteStr: state.inputMinuteStr,
+        part3Step: state.part3Step,
+        hintActive: state.hintActive,
+        exploreTotalMinutes: state.exploreTotalMinutes
+      });
+      if (state.historyStack.length > 30) state.historyStack.shift();
+    }
+
+    function handleUndo() {
+      if (state.historyStack.length === 0) {
+        setFeedback("ℹ️", "目前已經是最初狀態囉！", "amber");
+        return;
+      }
+      SoundFX.tap();
+      const prev = state.historyStack.pop();
+      state.inputHour = prev.inputHour;
+      state.inputMinuteStr = prev.inputMinuteStr;
+      state.part3Step = prev.part3Step;
+      state.hintActive = prev.hintActive;
+
+      if (state.mode === "part4") {
+        setExploreTotalMinutes(prev.exploreTotalMinutes, false);
+      }
+      ResearchLogger.logEvent("undo", "btn_undo", `step:${state.part3Step}`);
+      renderAll();
+    }
+
+    function handleReset() {
+      SoundFX.tap();
+      pushHistorySnapshot();
+
+      if (state.mode === "part4") {
+        setExploreTotalMinutes(12 * 60, false);
+        state.exploreOpts = { showSector: false, showFive: false, showExt: false };
+        DOM.carryBanner.classList.add("hidden");
+        setFeedback("🔄", "已經回到 12 點 00 分，試著轉動指針觀察看看！", "amber");
+      } else {
+        state.inputHour = null;
+        state.inputMinuteStr = "";
+        state.part3Step = "hour";
+        state.hintActive = false;
+        state.questionSolved = false;
+        setFeedback("🔄", "已經清除答案，我們再重新看一次鐘面吧！", "amber");
+      }
+
+      ResearchLogger.logEvent("reset", "btn_reset", state.mode);
+      renderAll();
+    }
+
+    /* ----------------------------------------------------------------------
+     * 11. 題目載入、非阻斷預測生成與畫面同步渲染
+     * ---------------------------------------------------------------------- */
+    /**
+     * 取得或動態產生目前模式的題目物件
+     */
+    function ensureCurrentQuestion(mode) {
+      const list = state.questionLists[mode];
+      const idx = state.qIndex[mode];
+      while (list.length <= idx) {
+        const newQ = RandomQuestionGenerator.generate(mode, list, list.length + 1);
+        list.push(newQ);
+      }
+      return list[idx];
+    }
+
+    function loadCurrentModeAndQuestion(startNewLog = true) {
+      state.inputHour = null;
+      state.inputMinuteStr = "";
+      state.part3Step = "hour";
+      state.hintActive = false;
+      state.questionSolved = false;
+      state.historyStack = [];
+      DOM.carryBanner.classList.add("hidden");
+
+      if (state.mode === "part4") {
+        // 自由探索模式
+        syncExploreClockValues();
+        setFeedback("🖐️", "用手指按住鐘面上的指針轉一轉，看看左邊的數字怎麼跟著變！", "blue");
+      } else {
+        const q = ensureCurrentQuestion(state.mode);
+        state.clockHour = q.h;
+        state.clockMinute = q.m;
+        setFeedback("💡", "需要幫忙時，可以點右上角的「✨ 提示」喔！", "amber");
+      }
+
+      buildPredictOptions();
+      if (startNewLog && state.loggedIn) {
+        ResearchLogger.startTrial();
+      }
+      renderAll();
+    }
+
+    /**
+     * 非阻斷式選填預測選項（學生不選也可以直接操作下方鍵盤）
+     */
+    function buildPredictOptions() {
+      if (state.mode === "part4") {
+        DOM.predictBox.classList.add("hidden");
+        return;
+      }
+      DOM.predictBox.classList.remove("hidden");
+      DOM.predictOptions.innerHTML = "";
+
+      let questionText = "";
+      let opts = [];
+
+      if (state.mode === "part1") {
+        questionText = "👀 先猜猜看：紅色時針大概在哪裡？";
+        opts = [
+          { code: "right_1_6", label: "➡️ 右半圈（1～6點多）" },
+          { code: "left_7_12", label: "⬅️ 左半圈（7～12點多）" }
+        ];
+      } else if (state.mode === "part2") {
+        questionText = "👀 先猜猜看：紅色分針有沒有超過 30 分？";
+        opts = [
+          { code: "under_30", label: "🌓 30 分以內（右半邊）" },
+          { code: "over_30", label: "🌗 超過 30 分（左半邊）" }
+        ];
+      } else if (state.mode === "part3") {
+        questionText = "👀 先猜猜看：現在有沒有過半小時（30分）？";
+        opts = [
+          { code: "before_half", label: "🌓 還沒過 30 分" },
+          { code: "after_half", label: "🌗 已經過 30 分" }
+        ];
+      }
+
+      DOM.predictQuestion.textContent = questionText;
+
+      opts.forEach((opt) => {
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.dataset.predictCode = opt.code;
+        btn.className = "predict-opt-btn touch-btn px-2.5 py-2 rounded-xl bg-white hover:bg-indigo-100 text-indigo-900 border-2 border-indigo-200 font-extrabold text-xs sm:text-sm text-center";
+        btn.textContent = opt.label;
+        btn.addEventListener("click", () => {
+          SoundFX.tap();
+          DOM.predictOptions.querySelectorAll(".predict-opt-btn").forEach((b) => {
+            b.classList.remove("bg-indigo-600", "text-white", "border-indigo-700");
+            b.classList.add("bg-white", "text-indigo-900", "border-indigo-200");
+          });
+          btn.classList.remove("bg-white", "text-indigo-900", "border-indigo-200");
+          btn.classList.add("bg-indigo-600", "text-white", "border-indigo-700");
+          ResearchLogger.logEvent("predict", "predict_btn", opt.code);
+        });
+        DOM.predictOptions.appendChild(btn);
+      });
+    }
+
+    function setFeedback(icon, text, tone = "amber") {
+      DOM.feedbackIcon.textContent = icon;
+      DOM.feedbackText.textContent = text;
+      DOM.feedbackBox.className = "mt-auto rounded-2xl border-2 p-2.5 flex items-start gap-2 text-xs sm:text-sm font-bold ";
+      if (tone === "emerald") {
+        DOM.feedbackBox.className += "bg-emerald-50 border-emerald-300 text-emerald-900";
+      } else if (tone === "blue") {
+        DOM.feedbackBox.className += "bg-blue-50 border-blue-300 text-blue-950";
+      } else if (tone === "rose") {
+        DOM.feedbackBox.className += "bg-rose-50 border-rose-300 text-rose-900";
+      } else {
+        DOM.feedbackBox.className += "bg-amber-50 border-amber-200 text-amber-950";
+      }
+    }
+
+    /**
+     * 統一渲染所有介面元件（頁籤、左側同步表徵、鐘面、底部教具）
+     */
+    function renderAll() {
+      // 1. 頂部模式分頁高亮
+      DOM.modeTabs.forEach((tab) => {
+        const active = tab.dataset.mode === state.mode;
+        tab.classList.toggle("bg-red-600", active);
+        tab.classList.toggle("text-white", active);
+        tab.classList.toggle("shadow-sm", active);
+        tab.classList.toggle("text-slate-700", !active);
+        tab.classList.toggle("hover:bg-white", !active);
+      });
+
+      // 2. 頂部提示按鈕狀態
+      if (state.mode === "part4") {
+        const anyOn = state.exploreOpts.showSector || state.exploreOpts.showFive || state.exploreOpts.showExt;
+        DOM.btnHint.classList.toggle("glow-hint-btn", !anyOn);
+      } else {
+        DOM.btnHint.classList.toggle("glow-hint-btn", !state.hintActive);
+      }
+
+      // 3. 左側題號、引導與同步表徵渲染
+      const isExplore = state.mode === "part4";
+      DOM.questionNavWrap.classList.toggle("hidden", isExplore);
+      if (!isExplore) {
+        DOM.btnPrevQ.disabled = state.qIndex[state.mode] <= 0;
+      }
+
+      if (state.mode === "part1") {
+        DOM.trialBadge.textContent = `第 ${state.qIndex.part1 + 1} 題`;
+        DOM.focusTag.textContent = "🔴 看紅色時針";
+        DOM.focusTag.className = "px-2.5 py-1 rounded-lg bg-red-100 text-red-700 border border-red-300 text-xs font-extrabold";
+        DOM.promptTitle.textContent = "現在是幾點多？";
+        DOM.promptSub.innerHTML = `觀察 <span class="text-red-600 font-black">紅色短針（時針）</span> 剛走過哪個大數字？`;
+        DOM.part3StepIndicator.classList.add("hidden");
+
+        // 同步表徵：顯示 [ ? ] 點 多
+        DOM.slotHourBtn.classList.remove("hidden");
+        DOM.displayMoreTag.classList.remove("hidden");
+        DOM.slotMinuteBtn.classList.add("hidden");
+        DOM.digitalClockWrap.classList.add("hidden");
+
+        DOM.slotHourBtn.className = "touch-btn flex items-baseline gap-1 px-4 py-2 rounded-2xl border-4 border-red-500 bg-red-50 text-red-700 shadow-sm";
+        DOM.displayHourVal.textContent = state.inputHour !== null ? String(state.inputHour) : "?";
+        DOM.displayHourUnit.textContent = "點";
+
+      } else if (state.mode === "part2") {
+        DOM.trialBadge.textContent = `第 ${state.qIndex.part2 + 1} 題`;
+        DOM.focusTag.textContent = "🔴 看紅色分針";
+        DOM.focusTag.className = "px-2.5 py-1 rounded-lg bg-red-100 text-red-700 border border-red-300 text-xs font-extrabold";
+        DOM.promptTitle.textContent = "現在是幾分？";
+        DOM.promptSub.innerHTML = `看看 <span class="text-red-600 font-black">紅色長針（分針）</span> 指著哪一格？（5個一數再數小格）`;
+        DOM.part3StepIndicator.classList.add("hidden");
+
+        // 同步表徵：只顯示 [ ? ] 分
+        DOM.slotHourBtn.classList.add("hidden");
+        DOM.displayMoreTag.classList.add("hidden");
+        DOM.slotMinuteBtn.classList.remove("hidden");
+        DOM.digitalClockWrap.classList.add("hidden");
+
+        DOM.slotMinuteBtn.className = "touch-btn flex items-baseline gap-1 px-4 py-2 rounded-2xl border-4 border-red-500 bg-red-50 text-red-700 shadow-sm";
+        DOM.displayMinuteVal.textContent = state.inputMinuteStr !== "" ? state.inputMinuteStr : "?";
+
+      } else if (state.mode === "part3") {
+        DOM.trialBadge.textContent = `第 ${state.qIndex.part3 + 1} 題`;
+        DOM.part3StepIndicator.classList.remove("hidden");
+        DOM.slotHourBtn.classList.remove("hidden");
+        DOM.displayMoreTag.classList.add("hidden");
+        DOM.slotMinuteBtn.classList.remove("hidden");
+        DOM.digitalClockWrap.classList.remove("hidden");
+
+        if (state.part3Step === "hour") {
+          DOM.focusTag.textContent = "① 先看紅色時針";
+          DOM.focusTag.className = "px-2.5 py-1 rounded-lg bg-red-100 text-red-700 border border-red-300 text-xs font-extrabold";
+          DOM.promptTitle.textContent = "第一步：先看是幾點多？";
+          DOM.promptSub.innerHTML = `先看 <span class="text-red-600 font-black">紅色短針（時針）</span>，選好幾點後再看分針！`;
+          DOM.part3StepIndicator.textContent = "步驟 1/2：先選幾點多";
+
+          DOM.slotHourBtn.className = "touch-btn flex items-baseline gap-1 px-3.5 py-2 rounded-2xl border-4 border-red-500 bg-red-50 text-red-700 shadow-md";
+          DOM.slotMinuteBtn.className = "touch-btn flex items-baseline gap-1 px-3.5 py-2 rounded-2xl border-2 border-slate-300 bg-white text-slate-400";
+        } else {
+          DOM.focusTag.textContent = "② 再看紅色分針";
+          DOM.focusTag.className = "px-2.5 py-1 rounded-lg bg-red-100 text-red-700 border border-red-300 text-xs font-extrabold";
+          DOM.promptTitle.textContent = "第二步：再看是幾分？";
+          DOM.promptSub.innerHTML = `現在看 <span class="text-red-600 font-black">紅色長針（分針）</span> 指著幾分？（點左框可回頭改幾點）`;
+          DOM.part3StepIndicator.textContent = "步驟 2/2：再填幾分";
+
+          DOM.slotHourBtn.className = "touch-btn flex items-baseline gap-1 px-3.5 py-2 rounded-2xl border-2 border-blue-400 bg-blue-50 text-blue-800";
+          DOM.slotMinuteBtn.className = "touch-btn flex items-baseline gap-1 px-3.5 py-2 rounded-2xl border-4 border-red-500 bg-red-50 text-red-700 shadow-md";
+        }
+
+        DOM.displayHourVal.textContent = state.inputHour !== null ? String(state.inputHour) : "?";
+        DOM.displayMinuteVal.textContent = state.inputMinuteStr !== "" ? state.inputMinuteStr : "?";
+
+        DOM.digitalHour.textContent = state.inputHour !== null ? String(state.inputHour).padStart(2, "0") : "--";
+        DOM.digitalMinute.textContent = state.inputMinuteStr !== "" ? state.inputMinuteStr.padStart(2, "0") : "--";
+
+      } else if (state.mode === "part4") {
+        DOM.trialBadge.textContent = "自由探索模式";
+        DOM.focusTag.textContent = "🔄 拖曳指針互動";
+        DOM.focusTag.className = "px-2.5 py-1 rounded-lg bg-blue-100 text-blue-800 border border-blue-300 text-xs font-extrabold";
+        DOM.promptTitle.textContent = "轉動鐘面，觀察時刻變化！";
+        DOM.promptSub.innerHTML = `試著拖曳 <span class="text-red-600 font-black">時針</span> 或 <span class="text-blue-600 font-black">分針</span>，觀察 60 分鐘怎麼變成 1 小時。`;
+        DOM.part3StepIndicator.classList.add("hidden");
+
+        DOM.slotHourBtn.classList.remove("hidden");
+        DOM.displayMoreTag.classList.add("hidden");
+        DOM.slotMinuteBtn.classList.remove("hidden");
+        DOM.digitalClockWrap.classList.remove("hidden");
+
+        DOM.slotHourBtn.className = "touch-btn flex items-baseline gap-1 px-3.5 py-2 rounded-2xl border-3 border-red-400 bg-red-50 text-red-700";
+        DOM.slotMinuteBtn.className = "touch-btn flex items-baseline gap-1 px-3.5 py-2 rounded-2xl border-3 border-blue-400 bg-blue-50 text-blue-700";
+
+        DOM.displayHourVal.textContent = String(state.clockHour);
+        DOM.displayMinuteVal.textContent = String(state.clockMinute).padStart(2, "0");
+
+        DOM.digitalHour.textContent = String(state.clockHour).padStart(2, "0");
+        DOM.digitalMinute.textContent = String(state.clockMinute).padStart(2, "0");
+
+        // 動態生成自我解釋提示語
+        const nextH = state.clockHour === 12 ? 1 : state.clockHour + 1;
+        if (state.clockMinute === 0) {
+          setFeedback("✨", `現在是整點！分針正好指著 12（00 分），時針正對著 ${state.clockHour} → ${state.clockHour} 點整。`, "blue");
+        } else {
+          const fiveBase = Math.floor(state.clockMinute / 5);
+          const rem = state.clockMinute % 5;
+          const minExplain = rem === 0
+            ? `分針剛好指著 ${fiveBase}，5 個一數是 ${state.clockMinute} 分`
+            : `分針走過 ${fiveBase === 0 ? 12 : fiveBase}（${fiveBase * 5} 分），再多數 ${rem} 小格是 ${state.clockMinute} 分`;
+          setFeedback("🔍", `時針在 ${state.clockHour} 和 ${nextH} 之間 → ${state.clockHour} 點多；${minExplain}！`, "blue");
+        }
+      }
+
+      // 4. 底部操作面板切換
+      const showHourKeypad = state.mode === "part1" || (state.mode === "part3" && state.part3Step === "hour");
+      const showMinuteKeypad = state.mode === "part2" || (state.mode === "part3" && state.part3Step === "minute");
+      const showExploreTools = state.mode === "part4";
+
+      DOM.keypadHourPanel.classList.toggle("hidden", !showHourKeypad);
+      DOM.keypadHourPanel.classList.toggle("flex", showHourKeypad);
+
+      DOM.keypadMinutePanel.classList.toggle("hidden", !showMinuteKeypad);
+      DOM.keypadMinutePanel.classList.toggle("flex", showMinuteKeypad);
+
+      DOM.exploreToolsPanel.classList.toggle("hidden", !showExploreTools);
+      DOM.exploreToolsPanel.classList.toggle("flex", showExploreTools);
+
+      // Part 1 vs Part 3 Step 1 按鈕文字區分
+      if (state.mode === "part3" && state.part3Step === "hour") {
+        DOM.btnHourActionText.textContent = "下一步：看幾分 ➡️";
+        DOM.btnHourAction.className = "touch-btn flex-1 sm:flex-none px-5 py-2.5 rounded-2xl bg-blue-600 hover:bg-blue-700 text-white font-black text-base shadow-md border-b-4 border-blue-800 flex items-center justify-center gap-1.5";
+      } else {
+        DOM.btnHourActionText.textContent = "送出答案";
+        DOM.btnHourAction.className = "touch-btn flex-1 sm:flex-none px-5 py-2.5 rounded-2xl bg-emerald-600 hover:bg-emerald-700 text-white font-black text-base shadow-md border-b-4 border-emerald-800 flex items-center justify-center gap-1.5";
+      }
+
+      DOM.btnPart3BackToHour.classList.toggle("hidden", state.mode !== "part3");
+
+      // 高亮目前選中的小時鍵
+      DOM.hourKeysGrid.querySelectorAll(".hour-key").forEach((btn) => {
+        const selected = Number(btn.dataset.hourVal) === state.inputHour;
+        btn.classList.toggle("bg-red-600", selected);
+        btn.classList.toggle("text-white", selected);
+        btn.classList.toggle("border-red-800", selected);
+        btn.classList.toggle("bg-slate-100", !selected);
+        btn.classList.toggle("text-slate-900", !selected);
+        btn.classList.toggle("border-slate-300", !selected);
+      });
+
+      // 更新 Part 4 視覺輔助開關樣式
+      if (showExploreTools) {
+        updateToggleChip(DOM.toggleExploreSector, state.exploreOpts.showSector, "red");
+        updateToggleChip(DOM.toggleExploreFive, state.exploreOpts.showFive, "amber");
+        updateToggleChip(DOM.toggleExploreExt, state.exploreOpts.showExt, "blue");
+      }
+
+      // 5. 重繪鐘面
+      renderClock();
+    }
+
+    function updateToggleChip(btn, active, color) {
+      btn.className = "touch-btn px-3 py-2 rounded-xl text-xs sm:text-sm font-extrabold border-2 transition-colors ";
+      if (!active) {
+        btn.className += "border-slate-300 bg-white text-slate-700 hover:bg-slate-50";
+      } else if (color === "red") {
+        btn.className += "border-red-500 bg-red-100 text-red-800";
+      } else if (color === "amber") {
+        btn.className += "border-amber-500 bg-amber-100 text-amber-900";
+      } else {
+        btn.className += "border-blue-500 bg-blue-100 text-blue-800";
+      }
+    }
+
+    /* ----------------------------------------------------------------------
+     * 12. 鍵盤輸入、提示按鈕與答案驗證邏輯
+     * ---------------------------------------------------------------------- */
+    function handleHourKeyTap(hourVal) {
+      SoundFX.tap();
+      pushHistorySnapshot();
+      state.inputHour = hourVal;
+      ResearchLogger.logEvent("tap", "hour_key", String(hourVal));
+      renderAll();
+    }
+
+    function handleMinuteDigitTap(digit) {
+      SoundFX.tap();
+      pushHistorySnapshot();
+      if (state.inputMinuteStr.length >= 2) {
+        state.inputMinuteStr = String(digit);
+      } else {
+        state.inputMinuteStr += String(digit);
+      }
+      ResearchLogger.logEvent("tap", "minute_key", state.inputMinuteStr);
+      renderAll();
+    }
+
+    function handleMinuteBackspace() {
+      if (state.inputMinuteStr.length === 0) return;
+      SoundFX.tap();
+      pushHistorySnapshot();
+      state.inputMinuteStr = state.inputMinuteStr.slice(0, -1);
+      ResearchLogger.logEvent("tap", "minute_backspace", state.inputMinuteStr);
+      renderAll();
+    }
+
+    function handleHintClick() {
+      SoundFX.hint();
+      pushHistorySnapshot();
+
+      if (state.mode === "part4") {
+        // 第四部分按提示：一鍵全部開啟或關閉三個表徵提示
+        const allOn = state.exploreOpts.showSector && state.exploreOpts.showFive && state.exploreOpts.showExt;
+        state.exploreOpts.showSector = !allOn;
+        state.exploreOpts.showFive = !allOn;
+        state.exploreOpts.showExt = !allOn;
+        ResearchLogger.logEvent("tap", "btn_hint_explore", !allOn ? "all_on" : "all_off");
+        renderAll();
+        return;
+      }
+
+      state.hintActive = !state.hintActive;
+      ResearchLogger.logEvent("tap", "btn_hint", `${state.mode}_${state.part3Step}_${state.hintActive ? "on" : "off"}`);
+
+      if (state.hintActive) {
+        const nextH = state.clockHour === 12 ? 1 : state.clockHour + 1;
+        if (state.mode === "part1" || (state.mode === "part3" && state.part3Step === "hour")) {
+          setFeedback("✨", `看看紅色透明區間！時針在 ${state.clockHour} 到 ${nextH} 之間，還沒走過 ${nextH}，所以是幾點多呢？`, "rose");
+        } else {
+          setFeedback("✨", "紅色虛線幫你指到外圈刻度囉！先看 5、10、15…再往下數有幾小格！", "rose");
+        }
+      } else {
+        setFeedback("💡", "提示已收起，可以再點「✨ 提示」打開喔！", "amber");
+      }
+
+      renderAll();
+    }
+
+    /**
+     * 驗證答案並給予具體過程讚美或正向鷹架回饋
+     */
+    function verifyAnswer() {
+      const targetH = state.clockHour;
+      const targetM = state.clockMinute;
+      const nextH = targetH === 12 ? 1 : targetH + 1;
+
+      if (state.mode === "part1") {
+        if (state.inputHour === null) {
+          SoundFX.gentleTry();
+          setFeedback("👆", "請先點選下面 1～12 的數字按鈕，再按「送出答案」喔！", "amber");
+          return;
+        }
+        const ok = state.inputHour === targetH;
+        ResearchLogger.commitRecord(ok, `ans:${state.inputHour}_target:${targetH}`);
+
+        if (ok) {
+          state.questionSolved = true;
+          SoundFX.success();
+          showSuccessModal(
+            `${targetH} 點多`,
+            `你仔細確認了紅色時針走過 ${targetH}、還沒到 ${nextH}，判斷「${targetH} 點多」非常準確！`
+          );
+        } else {
+          SoundFX.gentleTry();
+          setFeedback("🌱", `差一點點喔！試著點右上角「✨ 提示」，看看紅色時針停在哪兩個數字中間？`, "rose");
+        }
+
+      } else if (state.mode === "part2") {
+        if (state.inputMinuteStr === "") {
+          SoundFX.gentleTry();
+          setFeedback("👆", "請先用下面的數字鍵盤輸入幾分，再按「送出答案」喔！", "amber");
+          return;
+        }
+        const ansM = parseInt(state.inputMinuteStr, 10);
+        const ok = ansM === targetM;
+        ResearchLogger.commitRecord(ok, `ans:${ansM}_target:${targetM}`);
+
+        if (ok) {
+          state.questionSolved = true;
+          SoundFX.success();
+          const fiveBase = Math.floor(targetM / 5);
+          const rem = targetM % 5;
+          const praise = rem === 0
+            ? `你用 5 個一數找出紅色分針指著 ${targetM} 分，很有條理！`
+            : `你先用 5 個一數到 ${fiveBase * 5} 分，再細心多數 ${rem} 小格得出 ${targetM} 分，很棒的策略！`;
+          showSuccessModal(`${String(targetM).padStart(2, "0")} 分`, praise);
+        } else {
+          SoundFX.gentleTry();
+          setFeedback("🌱", "再一起數數看喔！可以點「✨ 提示」延長紅色虛線，跟著 5、10、15…數小格！", "rose");
+        }
+
+      } else if (state.mode === "part3") {
+        if (state.part3Step === "hour") {
+          if (state.inputHour === null) {
+            SoundFX.gentleTry();
+            setFeedback("👆", "請先點選 1～12 決定「幾點多」，再進到下一步看分針喔！", "amber");
+            return;
+          }
+          // 進入步驟二：看分針
+          SoundFX.tap();
+          pushHistorySnapshot();
+          state.part3Step = "minute";
+          state.hintActive = false; // 切換步驟時先收合提示，讓學生自主嘗試分針
+          ResearchLogger.logEvent("tap", "part3_next_to_minute", `hour:${state.inputHour}`);
+          setFeedback("➡️", `你選了 ${state.inputHour} 點，現在換觀察紅色的分針是幾分吧！`, "blue");
+          renderAll();
+          return;
+        }
+
+        // 步驟二提交完整「幾點幾分」
+        if (state.inputHour === null) {
+          state.part3Step = "hour";
+          renderAll();
+          setFeedback("👆", "還沒選「幾點多」喔，先選好幾點吧！", "amber");
+          return;
+        }
+        if (state.inputMinuteStr === "") {
+          SoundFX.gentleTry();
+          setFeedback("👆", "請用下面的數字鍵盤輸入「幾分」，再按送出喔！", "amber");
+          return;
+        }
+
+        const ansH = state.inputHour;
+        const ansM = parseInt(state.inputMinuteStr, 10);
+        const hOk = ansH === targetH;
+        const mOk = ansM === targetM;
+        const allOk = hOk && mOk;
+
+        ResearchLogger.commitRecord(allOk, `ans:${ansH}:${ansM}_target:${targetH}:${targetM}`);
+
+        if (allOk) {
+          state.questionSolved = true;
+          SoundFX.success();
+          showSuccessModal(
+            `${targetH} 點 ${String(targetM).padStart(2, "0")} 分`,
+            `你很有順序地先看時針確定「${targetH} 點多」，再數分針找出「${String(targetM).padStart(2, "0")} 分」，完全掌握報讀時刻的方法了！`
+          );
+        } else if (!hOk && mOk) {
+          SoundFX.gentleTry();
+          // 自動切回步驟一，精準引導修正「幾點」
+          state.part3Step = "hour";
+          state.hintActive = false;
+          setFeedback("🌟", `「${ansM} 分」答對囉！我們再回頭檢查一次紅色時針是「幾點多」，可以按「✨ 提示」幫忙！`, "rose");
+          renderAll();
+        } else if (hOk && !mOk) {
+          SoundFX.gentleTry();
+          setFeedback("🌟", `「${ansH} 點多」答對囉！現在再仔細數一次紅色分針指著幾分，按「✨ 提示」會有虛線幫忙喔！`, "rose");
+        } else {
+          SoundFX.gentleTry();
+          state.part3Step = "hour";
+          state.hintActive = false;
+          setFeedback("🌱", "我們一步一步來！先重新確認紅色時針是幾點多，點「✨ 提示」看看紅色區間吧！", "rose");
+          renderAll();
+        }
+      }
+    }
+
+    function showSuccessModal(answerBig, praiseText) {
+      DOM.successAnswerBig.textContent = answerBig;
+      DOM.successPraiseText.textContent = praiseText;
+      DOM.successModal.classList.remove("hidden");
+    }
+
+    function goNextQuestion() {
+      DOM.successModal.classList.add("hidden");
+      if (state.mode === "part4") return;
+      // 索引往後推一題；若尚未生成則由 ensureCurrentQuestion 自動產生新隨機題
+      state.qIndex[state.mode] += 1;
+      loadCurrentModeAndQuestion(true);
+    }
+
+    function goPrevQuestion() {
+      if (state.mode === "part4") return;
+      if (state.qIndex[state.mode] <= 0) return;
+      SoundFX.tap();
+      state.qIndex[state.mode] -= 1;
+      loadCurrentModeAndQuestion(true);
+    }
+
+    function generateNewRandomQuestion() {
+      if (state.mode === "part4") return;
+      SoundFX.tap();
+      const list = state.questionLists[state.mode];
+      const newQ = RandomQuestionGenerator.generate(state.mode, list, list.length + 1);
+      list.push(newQ);
+      state.qIndex[state.mode] = list.length - 1;
+      loadCurrentModeAndQuestion(true);
+    }
+
+    /* ----------------------------------------------------------------------
+     * 13. 第四部分：自由轉動鐘面（完整 Pointer/Touch 拖曳＋跨12點自動進位）
+     * ---------------------------------------------------------------------- */
+    function syncExploreClockValues() {
+      const normalized = ((state.exploreTotalMinutes % 720) + 720) % 720;
+      const h24 = Math.floor(normalized / 60);
+      state.clockHour = h24 === 0 ? 12 : h24;
+      state.clockMinute = normalized % 60;
+    }
+
+    let carryHideTimer = null;
+    function setExploreTotalMinutes(newTotal, showCarryFeedback = true) {
+      const prevHourBucket = Math.floor(state.exploreTotalMinutes / 60);
+      const nextHourBucket = Math.floor(newTotal / 60);
+
+      state.exploreTotalMinutes = ((newTotal % 720) + 720) % 720;
+      syncExploreClockValues();
+
+      // 偵測是否剛跨越整點（滿 60 分合體進位 1 小時 / 退位）
+      if (showCarryFeedback && prevHourBucket !== nextHourBucket) {
+        SoundFX.carry();
+        const wentForward = newTotal > (prevHourBucket * 60 + 30) || (prevHourBucket === 11 && nextHourBucket === 0);
+        DOM.carryBannerText.textContent = wentForward
+          ? `分針走滿 60 分鐘，合體進位 1 小時 → 現在是 ${state.clockHour} 點多了！`
+          : `分針往回退 1 小時 → 現在回到 ${state.clockHour} 點區間！`;
+        DOM.carryBanner.classList.remove("hidden");
+        clearTimeout(carryHideTimer);
+        carryHideTimer = setTimeout(() => {
+          DOM.carryBanner.classList.add("hidden");
+        }, 3500);
+      }
+      renderAll();
+    }
+
+    // 自由拖曳指針互動狀態
+    const ClockDrag = {
+      active: false,
+      pointerId: null,
+      targetType: "minute", // 'minute' | 'hour'
+      lastAngle: 0,
+      accumulatedDeg: 0
+    };
+
+    function getPointerAngleDeg(clientX, clientY) {
+      const rect = DOM.clockSvg.getBoundingClientRect();
+      const cx = rect.left + rect.width / 2;
+      const cy = rect.top + rect.height / 2;
+      const dx = clientX - cx;
+      const dy = clientY - cy;
+      let deg = (Math.atan2(dy, dx) * 180) / Math.PI + 90;
+      if (deg < 0) deg += 360;
+      return deg;
+    }
+
+    DOM.clockSvg.addEventListener("pointerdown", (e) => {
+      if (state.mode !== "part4") return;
+      e.preventDefault();
+
+      const targetId = e.target.id;
+      let targetType = "minute";
+      if (targetId === "hourDragHandle" || targetId === "hourHandLine" || targetId === "hourHandTip") {
+        targetType = "hour";
+      } else {
+        // 也可依點擊半徑智慧判斷：較靠近圓心且接近時針角度時拉時針，否則拉分針
+        const rect = DOM.clockSvg.getBoundingClientRect();
+        const cx = rect.left + rect.width / 2;
+        const cy = rect.top + rect.height / 2;
+        const distRatio = Math.hypot(e.clientX - cx, e.clientY - cy) / (rect.width / 2);
+        const clickAngle = getPointerAngleDeg(e.clientX, e.clientY);
+        const curHourAngle = ((state.clockHour % 12) * 30) + state.clockMinute * 0.5;
+        let diffH = Math.abs(clickAngle - curHourAngle);
+        if (diffH > 180) diffH = 360 - diffH;
+        if (distRatio < 0.62 && diffH < 24) {
+          targetType = "hour";
+        }
+      }
+
+      pushHistorySnapshot();
+      ClockDrag.active = true;
+      ClockDrag.pointerId = e.pointerId;
+      ClockDrag.targetType = targetType;
+      ClockDrag.lastAngle = getPointerAngleDeg(e.clientX, e.clientY);
+      ClockDrag.accumulatedDeg = 0;
+
+      try { DOM.clockSvg.setPointerCapture(e.pointerId); } catch (err) {}
+      ResearchLogger.logEvent("drag_start", `clock_${targetType}_hand`, `${state.clockHour}:${state.clockMinute}`);
+    });
+
+    DOM.clockSvg.addEventListener("pointermove", (e) => {
+      if (!ClockDrag.active || state.mode !== "part4") return;
+      e.preventDefault();
+
+      const currentAngle = getPointerAngleDeg(e.clientX, e.clientY);
+      let delta = currentAngle - ClockDrag.lastAngle;
+      // 處理跨過 0°/360°（12 點鐘方向）的連續平滑旋轉
+      if (delta > 180) delta -= 360;
+      if (delta < -180) delta += 360;
+
+      ClockDrag.lastAngle = currentAngle;
+      ClockDrag.accumulatedDeg += delta;
+
+      if (ClockDrag.targetType === "minute") {
+        // 分針每 6 度 = 1 分鐘
+        const stepMins = Math.trunc(ClockDrag.accumulatedDeg / 6);
+        if (stepMins !== 0) {
+          ClockDrag.accumulatedDeg -= stepMins * 6;
+          setExploreTotalMinutes(state.exploreTotalMinutes + stepMins, true);
+        }
+      } else {
+        // 時針每 0.5 度 = 1 分鐘（每 30 度 = 60 分鐘）
+        const stepMins = Math.trunc(ClockDrag.accumulatedDeg * 2);
+        if (stepMins !== 0) {
+          ClockDrag.accumulatedDeg -= stepMins / 2;
+          setExploreTotalMinutes(state.exploreTotalMinutes + stepMins, true);
+        }
+      }
+    });
+
+    function finishClockDrag(e) {
+      if (!ClockDrag.active) return;
+      ClockDrag.active = false;
+      try {
+        if (ClockDrag.pointerId !== null) DOM.clockSvg.releasePointerCapture(ClockDrag.pointerId);
+      } catch (err) {}
+      ClockDrag.pointerId = null;
+      ResearchLogger.logEvent("drag_end", `clock_${ClockDrag.targetType}_hand`, `${state.clockHour}:${String(state.clockMinute).padStart(2, "0")}`);
+    }
+
+    DOM.clockSvg.addEventListener("pointerup", finishClockDrag);
+    DOM.clockSvg.addEventListener("pointercancel", finishClockDrag);
+
+    /* ----------------------------------------------------------------------
+     * 14. 事件繫結與受試者登入／教師備援面板邏輯
+     * ---------------------------------------------------------------------- */
+    function updateHeaderStatusUI() {
+      if (!state.loggedIn) {
+        DOM.headerStudentBadge.textContent = "未登入";
+        DOM.headerSyncDot.classList.add("hidden");
+        return;
+      }
+      if (state.isGuest) {
+        DOM.headerStudentBadge.textContent = "訪客模式";
+        DOM.headerStudentBadge.className = "px-1.5 py-0.5 rounded bg-slate-200 text-slate-700";
+        DOM.headerSyncDot.classList.add("hidden");
+      } else {
+        DOM.headerStudentBadge.textContent = `代碼：${state.studentId}`;
+        DOM.headerStudentBadge.className = "px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800";
+        const logs = StorageSync.loadAll();
+        const unsynced = logs.filter((r) => !r.synced).length;
+        DOM.headerSyncDot.classList.remove("hidden");
+        DOM.headerSyncDot.className = `w-2 h-2 rounded-full ${unsynced > 0 ? "bg-amber-400" : "bg-emerald-500"}`;
+      }
+    }
+
+    // 正式模式登入
+    DOM.btnStartFormal.addEventListener("click", () => {
+      const code = DOM.studentIdInput.value.trim();
+      if (!code) {
+        DOM.loginErrorMsg.classList.remove("hidden");
+        DOM.studentIdInput.focus();
+        return;
+      }
+      DOM.loginErrorMsg.classList.add("hidden");
+      state.studentId = code;
+      state.isGuest = false;
+      state.loggedIn = true;
+      DOM.loginOverlay.classList.add("hidden");
+      updateHeaderStatusUI();
+      SoundFX.tap();
+      ResearchLogger.startTrial();
+      StorageSync.syncPending();
+    });
+
+    DOM.studentIdInput.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") DOM.btnStartFormal.click();
+    });
+
+    // 訪客模式登入
+    DOM.btnStartGuest.addEventListener("click", () => {
+      state.studentId = "GUEST";
+      state.isGuest = true;
+      state.loggedIn = true;
+      DOM.loginOverlay.classList.add("hidden");
+      updateHeaderStatusUI();
+      SoundFX.tap();
+    });
+
+    // 模式分頁切換
+    DOM.modeTabs.forEach((tab) => {
+      tab.addEventListener("click", () => {
+        const nextMode = tab.dataset.mode;
+        if (nextMode === state.mode) return;
+        SoundFX.tap();
+
+        // 若從自由探索模式切換離開且有實際拖曳或操作，寫入一筆探索紀錄
+        if (state.mode === "part4" && ResearchLogger.events.length > 1) {
+          ResearchLogger.commitRecord(true, `explore_end_${state.clockHour}:${state.clockMinute}`);
+        }
+
+        state.mode = nextMode;
+        loadCurrentModeAndQuestion(true);
+      });
+    });
+
+    // 頂部功能按鈕
+    DOM.btnHint.addEventListener("click", handleHintClick);
+    DOM.btnUndo.addEventListener("click", handleUndo);
+    DOM.btnReset.addEventListener("click", handleReset);
+    DOM.btnSound.addEventListener("click", () => {
+      SoundFX.enabled = !SoundFX.enabled;
+      DOM.btnSound.textContent = SoundFX.enabled ? "🔊" : "🔇";
+      if (SoundFX.enabled) SoundFX.tap();
+    });
+    // 題目上下切換與隨機新題
+    DOM.btnPrevQ.addEventListener("click", goPrevQuestion);
+    DOM.btnRandomQ.addEventListener("click", generateNewRandomQuestion);
+    DOM.btnNextQ.addEventListener("click", () => {
+      SoundFX.tap();
+      goNextQuestion();
+    });
+
+    // 第三部分可直接點左側「幾點」或「幾分」卡片自由切換步驟
+    DOM.slotHourBtn.addEventListener("click", () => {
+      if (state.mode !== "part3" || state.part3Step === "hour") return;
+      SoundFX.tap();
+      pushHistorySnapshot();
+      state.part3Step = "hour";
+      state.hintActive = false;
+      ResearchLogger.logEvent("tap", "slot_hour_switch", "to_hour");
+      renderAll();
+    });
+
+    DOM.slotMinuteBtn.addEventListener("click", () => {
+      if (state.mode !== "part3" || state.part3Step === "minute") return;
+      SoundFX.tap();
+      pushHistorySnapshot();
+      state.part3Step = "minute";
+      state.hintActive = false;
+      ResearchLogger.logEvent("tap", "slot_minute_switch", "to_minute");
+      renderAll();
+    });
+
+    // 底部操作按鈕
+    DOM.btnHourAction.addEventListener("click", verifyAnswer);
+    DOM.btnMinuteBackspace.addEventListener("click", handleMinuteBackspace);
+    DOM.btnMinuteSubmit.addEventListener("click", verifyAnswer);
+    DOM.btnPart3BackToHour.addEventListener("click", () => {
+      SoundFX.tap();
+      pushHistorySnapshot();
+      state.part3Step = "hour";
+      state.hintActive = false;
+      ResearchLogger.logEvent("tap", "btn_back_to_hour", "");
+      renderAll();
+    });
+
+    // 第四部分：加減時間按鈕與表徵輔助開關
+    document.querySelectorAll(".explore-step-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        SoundFX.tap();
+        pushHistorySnapshot();
+        const delta = parseInt(btn.dataset.delta, 10);
+        setExploreTotalMinutes(state.exploreTotalMinutes + delta, true);
+        ResearchLogger.logEvent("tap", "explore_step_btn", `${delta > 0 ? "+" : ""}${delta}m`);
+      });
+    });
+
+    DOM.toggleExploreSector.addEventListener("click", () => {
+      SoundFX.tap();
+      state.exploreOpts.showSector = !state.exploreOpts.showSector;
+      ResearchLogger.logEvent("tap", "explore_toggle_sector", String(state.exploreOpts.showSector));
+      renderAll();
+    });
+
+    DOM.toggleExploreFive.addEventListener("click", () => {
+      SoundFX.tap();
+      state.exploreOpts.showFive = !state.exploreOpts.showFive;
+      ResearchLogger.logEvent("tap", "explore_toggle_five", String(state.exploreOpts.showFive));
+      renderAll();
+    });
+
+    DOM.toggleExploreExt.addEventListener("click", () => {
+      SoundFX.tap();
+      state.exploreOpts.showExt = !state.exploreOpts.showExt;
+      ResearchLogger.logEvent("tap", "explore_toggle_ext", String(state.exploreOpts.showExt));
+      renderAll();
+    });
+
+    // 答對彈窗按鈕（回到操作檢討 vs 下一題）
+    DOM.btnBackToManipulate.addEventListener("click", () => {
+      SoundFX.tap();
+      DOM.successModal.classList.add("hidden");
+      setFeedback("🔍", "現在留在這題的畫面，可以和老師一起討論剛才的觀察方法喔！討論完點「▶」就能換下一題。", "emerald");
+    });
+    DOM.btnModalNextQ.addEventListener("click", () => {
+      SoundFX.tap();
+      goNextQuestion();
+    });
+
+    /* ----------------------------------------------------------------------
+     * 15. 教師端隱藏入口（連續點擊頂部標題 5 次）與面板功能
+     * ---------------------------------------------------------------------- */
+    let secretTapCount = 0;
+    let secretTapTimer = null;
+
+    DOM.secretTeacherTrigger.addEventListener("click", () => {
+      secretTapCount += 1;
+      clearTimeout(secretTapTimer);
+      secretTapTimer = setTimeout(() => { secretTapCount = 0; }, 1800);
+
+      if (secretTapCount >= 5) {
+        secretTapCount = 0;
+        openTeacherModal();
+      }
+    });
+
+    function refreshTeacherPanelStats() {
+      const logs = StorageSync.loadAll();
+      const unsynced = logs.filter((r) => !r.synced).length;
+
+      DOM.teacherStatusMode.textContent = !state.loggedIn
+        ? "未登入"
+        : (state.isGuest ? "👀 訪客模式（不記錄）" : `🧑‍🎓 正式模式：${state.studentId}`);
+      DOM.teacherGasStatus.textContent = GAS_WEB_APP_URL.trim() ? "✅ 已設定網址" : "📁 僅存本機（未設網址）";
+      DOM.teacherTotalLogs.textContent = String(logs.length);
+      DOM.teacherUnsyncedLogs.textContent = String(unsynced);
+    }
+
+    function showTeacherToast(msg) {
+      DOM.teacherToast.textContent = msg;
+      DOM.teacherToast.classList.remove("hidden");
+      setTimeout(() => DOM.teacherToast.classList.add("hidden"), 4000);
+    }
+
+    function openTeacherModal() {
+      DOM.clearConfirmBox.classList.add("hidden");
+      DOM.teacherToast.classList.add("hidden");
+      refreshTeacherPanelStats();
+      DOM.teacherModal.classList.remove("hidden");
+    }
+
+    DOM.btnCloseTeacher.addEventListener("click", () => {
+      DOM.teacherModal.classList.add("hidden");
+    });
+
+    DOM.btnManualSync.addEventListener("click", async () => {
+      const res = await StorageSync.syncPending();
+      refreshTeacherPanelStats();
+      if (res.reason === "no_url") {
+        showTeacherToast("ℹ️ 尚未於程式碼設定 GAS_WEB_APP_URL，請先貼上部署網址或使用下方匯出 CSV。");
+      } else if (res.reason === "offline") {
+        showTeacherToast("⚠️ 目前處於離線狀態，待恢復網路後將自動補傳。");
+      } else if (res.attempted === 0) {
+        showTeacherToast("✅ 所有本機紀錄皆已同步完成，無待補傳資料！");
+      } else {
+        showTeacherToast(`☁️ 已補傳 ${res.synced} / ${res.attempted} 筆紀錄至 Google 試算表！`);
+      }
+    });
+
+    DOM.btnExportCsv.addEventListener("click", () => {
+      const logs = StorageSync.loadAll();
+      if (logs.length === 0) {
+        showTeacherToast("ℹ️ 目前本機尚無正式研究紀錄可匯出。");
+        return;
+      }
+      StorageSync.exportCSV();
+      showTeacherToast(`📥 已成功匯出 ${logs.length} 筆研究紀錄（CSV UTF-8 BOM）。`);
+    });
+
+    DOM.btnSwitchUser.addEventListener("click", () => {
+      DOM.teacherModal.classList.add("hidden");
+      DOM.studentIdInput.value = state.isGuest ? "" : state.studentId;
+      DOM.loginErrorMsg.classList.add("hidden");
+      DOM.loginOverlay.classList.remove("hidden");
+    });
+
+    DOM.btnClearLogsStep1.addEventListener("click", () => {
+      DOM.clearConfirmBox.classList.remove("hidden");
+    });
+
+    DOM.btnClearCancel.addEventListener("click", () => {
+      DOM.clearConfirmBox.classList.add("hidden");
+    });
+
+    DOM.btnClearConfirm.addEventListener("click", () => {
+      StorageSync.clearAll();
+      DOM.clearConfirmBox.classList.add("hidden");
+      refreshTeacherPanelStats();
+      showTeacherToast("🗑️ 本機所有暫存紀錄已清空。");
+    });
+
+    /* ----------------------------------------------------------------------
+     * 16. 教材啟動初始化
+     * ---------------------------------------------------------------------- */
+    window.addEventListener("load", () => {
+      updateViewportHeight();
+      buildClockTicks();
+      buildKeypads();
+      loadCurrentModeAndQuestion(false);
+      updateHeaderStatusUI();
+    });
+  </script>
+</body>
+</html>
